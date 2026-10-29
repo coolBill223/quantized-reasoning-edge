@@ -27,3 +27,26 @@ third_party/  reference code, git-ignored
 
 Liu et al., *Quantization Hurts Reasoning? An Empirical Study on Quantized
 Reasoning Models*, COLM 2025. arXiv:2504.04823.
+
+## Environment
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/smoke_test.py      # GPU arch, vLLM BF16, math-verify, upstream imports
+```
+
+`requirements.txt` is a `pip freeze` of the working environment
+(Python 3.12.3, WSL2, driver 616.56).
+
+### Differences from upstream and why
+
+| Component | Upstream pin | Here | Reason |
+|---|---|---|---|
+| torch | 2.5.1 (cu12.4) | 2.13.0+cu130 | 2.5.1 has no sm_120 (Blackwell) kernels; RTX 5080 needs CUDA ≥ 12.8 |
+| vLLM | source build of a Jan-2025 commit (~0.7) + custom fake-quant model classes | 0.32.0 PyPI wheel | old vLLM has no sm_120 support and needs a source build (no `nvcc` here). Weight-only AWQ/GPTQ fake-quant checkpoints are plain `Qwen2ForCausalLM` BF16 weights, so stock vLLM loads them; the custom classes are only needed for KV/activation/rotation methods |
+| transformers | 4.47.1 | 5.19.0 | pulled in by vLLM 0.32; upstream `methods/` code is used as-is and verified per step |
+| accelerate / datasets | 0.27.2 / 3.3.1 | 1.15.0 / 5.1.0 | compatibility with the above |
+| lighteval (custom fork) | evaluation harness | not used; `scripts/` evaluator + `math-verify` 0.9.0 | lighteval fork is pinned to the old vLLM API. math-verify is the same answer extraction/verification backend lighteval's math metrics use |
+| fast-hadamard-transform, xformers | source builds | not installed | need `nvcc`; only used by rotation methods (QuaRot/FlatQuant). `scripts/_upstream.py` registers a stub that raises if called |
+| AutoAWQ / GPTQModel / llm-compressor | optional | not installed | only needed for real (packed INT4) quantization, which upstream supports for W4 only |

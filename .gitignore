@@ -1,0 +1,37 @@
+# Reference code (cloned separately, not tracked)
+third_party/
+
+# Model weights / checkpoints
+modelzoo/
+outputs/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+*.onnx
+
+# Datasets
+datasets/
+data/
+*.parquet
+*.arrow
+
+# Logs and results: keep directory + small summaries, drop bulky raw outputs
+logs/*
+!logs/.gitkeep
+results/**/*.jsonl
+results/**/*.json
+results/**/raw/
+!results/.gitkeep
+
+# Python / env
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.cache/
+wandb/
+.env

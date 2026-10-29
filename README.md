@@ -34,6 +34,7 @@ Reasoning Models*, COLM 2025. arXiv:2504.04823.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/smoke_test.py      # GPU arch, vLLM BF16, math-verify, upstream imports
+scripts/download.sh                         # model + GSM8K, MATH-500, pile-val, NuminaMath-1.5 (~4.4 GB)
 ```
 
 `requirements.txt` is a `pip freeze` of the working environment

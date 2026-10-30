@@ -1,6 +1,7 @@
 """Accuracy vs the paper, truncation, and output length paired against BF16.
 
-Pilot (single seed, default): reads results/raw/<config>/<dataset>.jsonl, writes results/analysis.md.
+Single seed (default): reads results/raw/<config>/<dataset>.jsonl, writes results/analysis.md;
+--raw_dir results/full/seed42 --out ... gives the same report for one seed of a multi-seed run.
 Multi-seed (--config with `seeds:`, e.g. configs/full.yaml): every metric is computed per seed
 (paired length ratios against BF16 of the same seed), then reported as mean ± std over seeds.
 Writes the config's `summary` CSV (one row per config × dataset), a <summary>_per_seed.csv,
@@ -87,14 +88,18 @@ def ratio_cell(m, key):
     return f"{m[f'ratio_{key}_med']:.2f} / {m[f'ratio_{key}_gm']:.2f} (n={n})" if n else "–"
 
 
-def pilot(raw_dir, out):
+def pilot(raw_dir, out, title):
     data = load_dir(raw_dir)
     datasets = sorted({ds for _, ds in data})
     keys = [(c, ds) for ds in datasets for c in ORDER if (c, ds) in data]
     M = {k: metrics(data[k], data.get(("bf16", k[1]))) for k in keys}
 
-    md = ["# Pilot analysis", "",
-          "First 100 problems per dataset, seed 42, one sample per problem. "
+    sizes = {ds: len(data[c, ds]) for c, ds in keys}
+    seeds = sorted({r["seed"] for recs in data.values() for r in recs.values()})
+    scope = (f"First {min(sizes.values())} problems per dataset" if len(set(sizes.values())) == 1
+             else ", ".join(f"{ds}: first {n}" for ds, n in sizes.items()))
+    md = [f"# {title}", "",
+          f"{scope}, seed {', '.join(map(str, seeds))}, one sample per problem. "
           "Paper: full test sets, mean ± std over 3 seeds. "
           f"Binomial SE at n=100 is about 3–5 pp, so |Δ| > {FLAG_PP:.0f} pp is ~1–1.5 SE, not by itself significant.", ""]
 
@@ -238,13 +243,14 @@ def main():
     p.add_argument("--config", default=None, help="multi-seed eval config (configs/full.yaml)")
     p.add_argument("--raw_dir", default="results/raw", help="pilot mode input")
     p.add_argument("--out", default="results/analysis.md", help="pilot mode output")
+    p.add_argument("--title", default="Pilot analysis", help="pilot mode heading")
     args = p.parse_args()
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if args.config:
         cfg, runs = plan.load(args.config)
         if len({r.seed for r in runs}) > 1:
             return multi_seed(cfg, runs)
-    pilot(args.raw_dir, args.out)
+    pilot(args.raw_dir, args.out, args.title)
 
 
 if __name__ == "__main__":

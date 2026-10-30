@@ -37,6 +37,30 @@ python3 -m venv .venv
 scripts/download.sh                         # model + GSM8K, MATH-500, pile-val, NuminaMath-1.5 (~4.4 GB)
 ```
 
+## Running
+
+```bash
+tmux new -s pipeline 'scripts/run_pipeline.sh 2>&1 | tee -a logs/pipeline.log'
+```
+
+Calibration traces → AWQ/GPTQ W4/W3 → eval → `results/pilot.csv`. Every step is
+resumable; after a crash, rerun the same command:
+
+- `generate.py` (calibration and eval) appends each finished problem to
+  `<out>.partial` as soon as vLLM completes it, and on restart generates only the
+  missing indices. The final file (upstream JSON-list format for calibration,
+  JSONL for eval) is written in dataset order once all problems are done, so its
+  existence means "complete". Per-request seeds are unchanged; a resumed request
+  is batched with different neighbours, so it is not bit-identical to an
+  uninterrupted run (vLLM batch numerics), same as rerunning upstream.
+- `quantize.py` saves into `<out>.tmp` and renames on success.
+
+**Calibration length stays at 32768.** Upstream GPTQ (`data_utils.get_reasoning_data`)
+does not truncate per sample: it concatenates all 256 prompt+trace texts into
+one token stream and draws 128 random 2048-token windows from anywhere in it.
+Capping `max_new_tokens` would cut the late part of long traces out of that
+stream (and shift every window), so it would change the calibration set.
+
 `requirements.txt` is a `pip freeze` of the working environment
 (Python 3.12.3, WSL2, driver 616.56).
 

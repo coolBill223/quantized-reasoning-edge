@@ -1,0 +1,11 @@
+# Pilot: DeepSeek-R1-Distill-Qwen-1.5B, first 100 problems, seed 42.
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+datasets: [GSM8K, MATH-500]
+max_samples: 100
+seed: 42
+configs:
+  bf16:      modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+  awq-w4g128:  outputs/modelzoo/awq/DeepSeek-R1-Distill-Qwen-1.5B-awq-w4g128-tp1
+  awq-w3g128:  outputs/modelzoo/awq/DeepSeek-R1-Distill-Qwen-1.5B-awq-w3g128-tp1
+  gptq-w4g128: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+  gptq-w3g128: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1

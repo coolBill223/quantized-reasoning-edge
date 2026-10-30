@@ -1,0 +1,49 @@
+"""One line per pipeline output: done / partial (n/N) / todo. Run any time; run_pipeline.sh prints it too."""
+import argparse
+import os
+
+import yaml
+
+CALIB_SAMPLES = 256   # scripts/gen_calib.sh --max_samples
+
+
+def count_lines(path):
+    with open(path, "rb") as f:
+        return sum(1 for line in f if line.endswith(b"\n"))
+
+
+def state(out, total, partial_count=None):
+    if os.path.exists(out):
+        return "done", f"{total}/{total}"
+    partial = out + ".partial"
+    if partial_count is None and os.path.exists(partial):
+        partial_count = count_lines(partial)
+    if partial_count:
+        return "partial", f"{partial_count}/{total}"
+    return "todo", ""
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", default="configs/pilot.yaml")
+    args = p.parse_args()
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cfg = yaml.safe_load(open(args.config))
+    model_name = os.path.basename(os.path.normpath(cfg["model"]))
+
+    rows = [("calibration", *state(f"datasets/gen_data/{model_name}/NuminaMath-1.5.jsonl", CALIB_SAMPLES))]
+    for name, path in cfg["configs"].items():
+        if path.startswith("outputs/"):
+            done = os.path.exists(os.path.join(path, "config.json"))
+            rows.append((f"quant {name}", "done" if done else "todo", ""))
+    for name in cfg["configs"]:
+        for ds in cfg["datasets"]:
+            rows.append((f"eval {name}/{ds}", *state(f"results/raw/{name}/{ds}.jsonl", cfg["max_samples"])))
+    rows.append(("summary results/pilot.csv", "done" if os.path.exists("results/pilot.csv") else "todo", ""))
+
+    for what, st, n in rows:
+        print(f"  {st.upper():8} {what:28} {n}")
+
+
+if __name__ == "__main__":
+    main()

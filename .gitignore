@@ -22,6 +22,8 @@ data/
 logs/*
 !logs/.gitkeep
 results/**/*.jsonl
+results/**/*.partial
+results/**/*.tmp
 results/**/*.json
 results/**/raw/
 !results/.gitkeep

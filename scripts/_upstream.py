@@ -9,7 +9,8 @@ never by AWQ/GPTQ weight-only quantization, so we register a stub that fails
 loudly if anything actually calls it.
 
 Upstream was written against transformers 4.47; patch_transformers() restores
-the two decoder-layer conventions its AWQ/GPTQ loops rely on (see there).
+the two decoder-layer conventions its AWQ/GPTQ loops rely on, and the
+`use_auth_token` argument its model loader passes (see there).
 """
 import os
 import sys
@@ -35,6 +36,7 @@ def patch_transformers():
        attention_mask and position_ids.
     """
     import torch
+    import transformers
     from transformers.models.qwen2 import modeling_qwen2 as mq
 
     layer_cls = mq.Qwen2DecoderLayer
@@ -57,6 +59,17 @@ def patch_transformers():
 
     layer_cls.forward = forward
     layer_cls._qre_patched = True
+
+    # transformers 5 dropped the deprecated `use_auth_token` alias of `token`; upstream's
+    # model_utils.get_model() still passes it, which now reaches the model __init__ as a TypeError.
+    orig_from_pretrained = transformers.PreTrainedModel.from_pretrained.__func__
+
+    def from_pretrained(cls, *args, use_auth_token=None, **kwargs):
+        if use_auth_token is not None:
+            kwargs.setdefault("token", use_auth_token)
+        return orig_from_pretrained(cls, *args, **kwargs)
+
+    transformers.PreTrainedModel.from_pretrained = classmethod(from_pretrained)
 
 
 def setup():

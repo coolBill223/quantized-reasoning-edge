@@ -27,7 +27,8 @@ PAPER = {
     "gptq-w3g128": {"GSM8K": (77.8, 0.7), "MATH-500": (75.3, 0.4)},
 }
 ORDER = list(PAPER)
-FLAG_PP = 5.0
+FLAG_PP = 5.0     # single seed: no per-config std, flag on |Δ| in pp
+FLAG_SIGMA = 2.0  # multi-seed: flag on Δ in combined std
 NAN = float("nan")
 
 
@@ -207,11 +208,13 @@ def multi_seed(cfg, runs):
     for (c, ds), a in agg.items():
         p_m, p_s = PAPER[c][ds]
         d = a["acc"][0] - p_m
+        z = d / math.hypot(a["acc"][1], p_s)
         rows.append([c, ds, a["n"], a["seeds"], pm(a, "acc", ".1f"), f"{p_m:.1f} ± {p_s:.1f}",
-                     f"{d:+.1f}" + (" **⚠**" if abs(d) > FLAG_PP else "")])
+                     f"{d:+.1f}", f"{z:+.1f}" + (" **⚠**" if abs(z) > FLAG_SIGMA else "")])
     md += ["## Accuracy vs paper Table 1", "",
-           "GSM8K here is the first 100 problems; the paper uses all 1319.", "",
-           table(["config", "dataset", "n", "seeds", "ours", "paper", "Δ pp"], rows), ""]
+           "GSM8K here is the first 100 problems; the paper uses all 1319. "
+           f"Δ/σ = Δ / √(σ_ours² + σ_paper²); **⚠** marks |Δ/σ| > {FLAG_SIGMA:g}.", "",
+           table(["config", "dataset", "n", "seeds", "ours", "paper", "Δ pp", "Δ/σ"], rows), ""]
     rows = [[c, ds, pm(a, "trunc", ".1f"), pm(a, "acc", ".1f"), pm(a, "untrunc_acc", ".1f"),
              pm(a, "strict_acc", ".1f")] for (c, ds), a in agg.items()]
     md += ["## Truncation", "",

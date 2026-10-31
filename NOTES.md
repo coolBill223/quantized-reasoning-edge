@@ -1,5 +1,112 @@
 # Notes
 
+## 2026-10-31 — Full reproduction: MATH-500 (500) × 3 seeds, GSM8K (first 100) × 3 seeds
+
+Setup identical to the pilot except: MATH-500 all 500 problems, seeds 42/43/44 (pilot outputs
+reused for seed 42, first 100). Everything is computed per seed, then mean ± sample std over
+seeds. Summary: `results/full.csv`, `results/full.md`, per seed `results/full_per_seed.csv`
+(`scripts/analyze.py --config configs/full.yaml`).
+
+### MATH-500 vs paper Table 1 (DeepSeek-R1-Distill-Qwen-1.5B)
+
+Paper values re-checked against the LaTeX source of arXiv:2504.04823v2 (`tables/main_table.tex`).
+Δ/σ = Δ / √(σ_ours² + σ_paper²), both σ from 3 seeds; **bold** = |Δ/σ| > 2.
+
+| quantization | W-A-KV | method | paper | ours | Δ pp | Δ/σ |
+|---|---|---|---|---|---|---|
+| BF16 | – | – | 84.7 ± 1.5 | 85.0 ± 1.3 | +0.3 | +0.2 |
+| weight-only | 4-16-16 | AWQ | 81.4 ± 1.6 | 82.5 ± 0.5 | +1.1 | +0.7 |
+| weight-only | 4-16-16 | GPTQ | 83.0 ± 1.0 | 83.4 ± 1.4 | +0.4 | +0.2 |
+| weight-only | 3-16-16 | AWQ | 48.1 ± 0.3 | 44.6 ± 0.7 | −3.5 | **−4.6** |
+| weight-only | 3-16-16 | GPTQ | 75.3 ± 0.4 | 74.4 ± 0.7 | −0.9 | −1.1 |
+| KV cache | 16-16-4 | KVQuant* | 83.9 ± 0.3 | – | | |
+| KV cache | 16-16-4 | QuaRot | 1.5 ± 0.1 | – | | |
+| KV cache | 16-16-3 | KVQuant* | 65.7 ± 1.2 | – | | |
+| KV cache | 16-16-3 | QuaRot | 1.3 ± 0.4 | – | | |
+| weight-act. | 8-8-8 | SmoothQuant | 78.9 ± 1.0 | – | | |
+| weight-act. | 8-8-8 | QuaRot | 84.2 ± 0.9 | – | | |
+| weight-act. | 8-8-8 | FlatQuant | 85.0 ± 0.5 | – | | |
+| weight-act. | 4-4-4 | MXFP4 | 1.1 ± 0.5 | – | | |
+| weight-act. | 4-4-4 | QuaRot | 1.4 ± 1.1 | – | | |
+| weight-act. | 4-4-4 | FlatQuant | 66.1 ± 1.7 | – | | |
+
+- **This corrects the pilot's accuracy offset.** On the full set all four BF16/W4/GPTQ-W3
+  configs are within 1.1 pp (≤ 1.1σ) of the paper. The pilot's +3 to +6 pp came from the
+  easier first-100 subset plus single-seed noise, not from the setup.
+- **AWQ-W3 is the only flag: −3.5 pp, 4.6σ.** Both σ are small (0.7 / 0.3 from 3 seeds each,
+  so σ itself is uncertain), and AWQ-W3 is where truncation grading matters most: 57% of its
+  outputs hit 32k and are graded on their last number, so small differences in how the loops
+  end move the score. Most likely a calibration-set / kernel difference that only shows up in
+  this regime; not chased further.
+- GSM8K (first 100 only, not comparable to the paper's 1319): nothing over 2σ
+  (BF16 +3.8 pp = 1.9σ, AWQ-W3 −5.5 pp = 1.9σ).
+- Untested rows (KV cache, weight-activation) need fast-hadamard-transform / real kernels;
+  see Environment changes.
+
+### Where the extra tokens go (MATH-500, 3 seeds)
+
+Excess tokens = Σ tokens(quantized) − Σ tokens(BF16) over the same problems and seed.
+"From the tail" = share of the excess on problems where either side hit 32k.
+Length ratio and accuracies on problems where **both** BF16 and the quantized model finished.
+
+| config | excess tokens vs BF16 | from the tail | ratio, both correct (median) | acc, both finished: quant / BF16 | Δ pp |
+|---|---|---|---|---|---|
+| AWQ W4 | +19 ± 1% | 43 ± 15% | 1.14 ± 0.03 | 87.4 / 89.6 | −2.2 ± 1.3 |
+| GPTQ W4 | +9 ± 3% | ~100%¹ | 1.00 ± 0.02 | 88.8 / 89.5 | −0.7 ± 0.5 |
+| AWQ W3 | +298 ± 30% | 85 ± 3% | 1.72 ± 0.35 | 75.0 / 92.9 | −17.9 ± 3.2 |
+| GPTQ W3 | +45 ± 8% | 85 ± 4% | 0.96 ± 0.02 | 83.8 / 90.0 | −6.2 ± 0.6 |
+
+¹ 100 ± 57%: the excess is small, so the non-tail part fluctuates around zero.
+
+- **GPTQ-W4: the extra length is entirely tail.** On problems both models answer correctly it
+  is exactly as long as BF16 (1.00); its +9% total comes from more problems that run to 32k
+  (6.1% vs 3.6%). GPTQ-W3 is the same: correct answers are BF16-length (0.96), and 85% of
+  its +45% comes from the tail.
+- **AWQ-W4 is not just tail.** It is ~14% longer on problems both get right, consistently
+  across seeds (1.12–1.18, also on GSM8K), and less than half of its extra tokens come from
+  truncated problems. The median moves as much as the mean (+18% / +19%). This matches the
+  pilot (which already said AWQ-W4 is longer even when correct, GPTQ-W4 not), so the full
+  run confirms the pilot here. The pilot's "W4 is longer mostly because of the tail" holds
+  for GPTQ, not AWQ.
+- **Untruncated accuracy is close to BF16 for W4.** On the same set of finished problems,
+  W4 loses 0.7 (GPTQ) / 2.2 (AWQ) pp, inside or near seed noise. So most of W4's official
+  drop (−1.6 / −2.5 pp) is about **finishing**, not about being wrong once it finishes. That
+  is not true at W3: GPTQ-W3 is −6 pp and AWQ-W3 −18 pp even on finished problems, so W3
+  also reasons worse, on top of looping more.
+- Earlier "untruncated acc" numbers (`full.md`) are each over that config's own finished set.
+  The paired comparison above uses the intersection and is the fair one.
+
+### Offline generation-cap simulation (no new runs)
+
+`scripts/budget.py` → `results/budget.{csv,md,svg}`. Cap C ∈ {4k, 8k, 16k, 32k}: a sample is
+correct only if it was correct and its final answer (last `\boxed{}`, else the last occurrence
+of the extracted answer) ends within the first C tokens. Tokens = Σ min(output, C). Checks:
+32k reproduces the official accuracy for every config, and re-grading the trace cut right after
+the located answer kept 300/300 random correct samples correct. Note that the rule is
+conservative: an answer boxed early and repeated later counts only at its last position.
+
+MATH-500, mean over 3 seeds (total tokens per seed in M; trunc. share = tokens spent on samples
+that ran past the cap / all tokens):
+
+| config | 4k acc / M tok / trunc. share | 8k | 16k | 32k |
+|---|---|---|---|---|
+| BF16 | 62.4 / 1.42 / 52% | 77.7 / 1.94 / 39% | 83.6 / 2.45 / 28% | 85.0 / 2.90 / 20% |
+| AWQ W4 | 57.2 / 1.52 / 56% | 73.3 / 2.15 / 45% | 80.9 / 2.84 / 34% | 82.5 / 3.46 / 25% |
+| GPTQ W4 | 61.7 / 1.43 / 52% | 76.2 / 1.98 / 42% | 81.8 / 2.55 / 32% | 83.4 / 3.17 / 32% |
+| AWQ W3 | 18.6 / 1.88 / 89% | 27.9 / 3.46 / 87% | 36.9 / 6.35 / 88% | 44.6 / 11.53 / 81% |
+| GPTQ W3 | 55.6 / 1.45 / 59% | 68.4 / 2.12 / 51% | 72.7 / 2.97 / 48% | 74.4 / 4.21 / 49% |
+
+![accuracy vs total tokens](results/budget.svg)
+
+- **16k costs ~1.5 pp and saves 15–30% tokens** for BF16, W4 and GPTQ-W3 (BF16: −1.4 pp,
+  −15%; GPTQ-W3: −1.7 pp, −29%). AWQ-W3 loses 7.7 pp at 16k; it needs the length.
+- **A small tail eats a large share of compute.** At 32k, BF16's 3.6% truncated samples take
+  20% of all tokens; GPTQ-W4 32%, GPTQ-W3 49%, AWQ-W3 81%.
+- **The ranking is the same at every cap**, but AWQ-W4's gap to BF16 widens at small caps
+  (−2.5 pp at 32k → −5.2 at 4k), because its correct answers are longer. GPTQ-W4 tracks BF16
+  at every cap (−0.7 at 4k).
+- GSM8K (100 problems) shows the same pattern with smaller tails; see `results/budget.md`.
+
 ## 2026-10-30 — Pilot: DeepSeek-R1-Distill-Qwen-1.5B, W4/W3 AWQ/GPTQ
 
 Setup: GSM8K and MATH-500, **first 100 problems each, seed 42, one sample per problem**;

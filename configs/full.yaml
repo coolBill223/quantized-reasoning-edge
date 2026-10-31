@@ -1,0 +1,16 @@
+# Full reproduction: MATH-500 all 500 problems, GSM8K first 100, seeds 42/43/44.
+# Generation parameters are generate.py defaults, identical to the pilot.
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+datasets:            # dataset: number of problems (first N)
+  MATH-500: 500
+  GSM8K: 100
+seeds: [42, 43, 44]
+out_dir: results/full          # -> results/full/seed<seed>/<config>/<dataset>.jsonl
+reuse_from: results/raw        # pilot outputs (seed 42, first 100) are copied in instead of regenerated
+summary: results/full.csv
+configs:
+  bf16:        modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+  awq-w4g128:  outputs/modelzoo/awq/DeepSeek-R1-Distill-Qwen-1.5B-awq-w4g128-tp1
+  gptq-w4g128: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+  awq-w3g128:  outputs/modelzoo/awq/DeepSeek-R1-Distill-Qwen-1.5B-awq-w3g128-tp1
+  gptq-w3g128: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1

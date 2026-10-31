@@ -6,7 +6,7 @@ max_model_length=32768 with max_new_tokens capped to the remaining context,
 and the same math-verify extraction configs / precision for grading.
 
 Eval mode writes one JSON line per problem to
-  results/raw/<config>/<dataset>.jsonl
+  <out_dir>/<config>/<dataset>.jsonl   (out_dir default: results/raw)
 Calibration mode (--dataset NuminaMath-1.5) writes the upstream format
   datasets/gen_data/<model_name>/NuminaMath-1.5.jsonl
 that methods/utils/data_utils.get_reasoning_data() reads.
@@ -35,7 +35,8 @@ DATASETS = {
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True)
-    p.add_argument("--config_name", default=None, help="results/raw/<config_name>/ (default: model dir name)")
+    p.add_argument("--config_name", default=None, help="<out_dir>/<config_name>/ (default: model dir name)")
+    p.add_argument("--out_dir", default="results/raw")
     p.add_argument("--dataset", required=True, choices=list(DATASETS))
     p.add_argument("--max_samples", type=int, default=None, help="first N problems, as lighteval max_samples")
     p.add_argument("--dtype", default="bfloat16")
@@ -106,7 +107,7 @@ def main():
     if calib:
         out_path = f"datasets/gen_data/{model_name}/{args.dataset}.jsonl"
     else:
-        out_path = f"results/raw/{args.config_name or model_name}/{args.dataset}.jsonl"
+        out_path = f"{args.out_dir}/{args.config_name or model_name}/{args.dataset}.jsonl"
     partial_path = out_path + ".partial"
     if args.overwrite:
         for p in (out_path, partial_path):

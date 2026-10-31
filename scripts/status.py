@@ -2,7 +2,7 @@
 import argparse
 import os
 
-import yaml
+import plan
 
 CALIB_SAMPLES = 256   # scripts/gen_calib.sh --max_samples
 
@@ -28,7 +28,7 @@ def main():
     p.add_argument("--config", default="configs/pilot.yaml")
     args = p.parse_args()
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    cfg = yaml.safe_load(open(args.config))
+    cfg, runs = plan.load(args.config)
     model_name = os.path.basename(os.path.normpath(cfg["model"]))
 
     rows = [("calibration", *state(f"datasets/gen_data/{model_name}/NuminaMath-1.5.jsonl", CALIB_SAMPLES))]
@@ -36,13 +36,15 @@ def main():
         if path.startswith("outputs/"):
             done = os.path.exists(os.path.join(path, "config.json"))
             rows.append((f"quant {name}", "done" if done else "todo", ""))
-    for name in cfg["configs"]:
-        for ds in cfg["datasets"]:
-            rows.append((f"eval {name}/{ds}", *state(f"results/raw/{name}/{ds}.jsonl", cfg["max_samples"])))
-    rows.append(("summary results/pilot.csv", "done" if os.path.exists("results/pilot.csv") else "todo", ""))
+    multi_seed = len({r.seed for r in runs}) > 1
+    for r in runs:
+        what = f"eval {'s%d ' % r.seed if multi_seed else ''}{r.config}/{r.dataset}"
+        rows.append((what, *state(r.path, r.n)))
+    summary = cfg.get("summary", "results/pilot.csv")
+    rows.append((f"summary {summary}", "done" if os.path.exists(summary) else "todo", ""))
 
     for what, st, n in rows:
-        print(f"  {st.upper():8} {what:28} {n}")
+        print(f"  {st.upper():8} {what:32} {n}")
 
 
 if __name__ == "__main__":

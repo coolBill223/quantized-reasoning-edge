@@ -1,4 +1,4 @@
-"""Run every (seed, config, dataset) of an eval config, one vLLM process each.
+"""Run every (seed, config, dataset) of an eval config, one vLLM (or llama-server, for .gguf) process each.
 
 Safe to rerun: finished runs are skipped and interrupted ones resume (see generate.py).
 With `reuse_from` in the config, finished pilot results for the same seed and
@@ -59,9 +59,13 @@ def main():
             print(f"[{tag}] done", flush=True)
             continue
         log = f"logs/eval_{run.config}_{run.dataset}_s{run.seed}_{ts}.log"
-        cmd = [sys.executable, "scripts/generate.py", "--model", run.model, "--config_name", run.config,
-               "--dataset", run.dataset, "--max_samples", str(run.n), "--seed", str(run.seed),
-               "--out_dir", run.out_dir]
+        if run.model.endswith(".gguf"):
+            cmd = [sys.executable, "scripts/generate_gguf.py", "--gguf", run.model, "--tokenizer", cfg["model"],
+                   "--parallel", str(cfg.get("parallel", 8))]
+        else:
+            cmd = [sys.executable, "scripts/generate.py", "--model", run.model]
+        cmd += ["--config_name", run.config, "--dataset", run.dataset, "--max_samples", str(run.n),
+                "--seed", str(run.seed), "--out_dir", run.out_dir]
         print(f"[{tag}] -> {log}", flush=True)
         with open(log, "w") as f:
             rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT)

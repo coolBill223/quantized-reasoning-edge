@@ -1,6 +1,6 @@
 #!/bin/bash
 # Unattended queue after the budget-forcing run (tmux new -s queue scripts/queue_nospace.sh):
-#   0. wait for the forcing pipeline to exit, then forcing_report.py -> results/forcing.md
+#   0. wait until the 9 forcing runs have written their outputs, then forcing_report.py -> results/forcing.md
 #   1. nospace logit penalty (λ=2.0, paper+nospace markers), MATH-500 all 500, in priority order:
 #      a. gguf-bf16 + nospace, seed 42        b. gguf-q4_k_m + nospace, seed 42
 #      c. gguf-q3_k_m no penalty, seed 43, 44  d. gguf-q3_k_m + nospace, seed 43, 44
@@ -8,6 +8,8 @@
 #      during the forced continuation -> results/forcing_nospace_seed<S>.md
 # After every group its report is regenerated. A failed group is logged (logs/queue.log, "FAILED")
 # and skipped. Finished runs are skipped on rerun, interrupted ones resume, so rerunning is safe.
+# Waits check output files (the final .jsonl is written only when a run is complete), never processes
+# or tmux sessions: a session outlives its command and pgrep -f also matches the tmux server's argv.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
@@ -19,6 +21,22 @@ NOSPACE=(--penalty 2.0 --markers paper+nospace)
 FAILED=()
 
 log() { echo "=== $(date '+%F %T') $*"; }
+
+# wait_for <hours> <file...>: until every file exists; after <hours> log FAILED and go on
+wait_for() {
+  local hours=$1; shift
+  local deadline=$(( $(date +%s) + hours * 3600 )) f missing
+  log "waiting for $# files (at most ${hours} h)"
+  while :; do
+    missing=0
+    for f; do [ -e "$f" ] || missing=$((missing + 1)); done
+    [ $missing -eq 0 ] && { log "all $# files present"; return 0; }
+    if [ "$(date +%s)" -ge $deadline ]; then
+      log "FAILED wait: $missing of $# files still missing after ${hours} h"; FAILED+=(wait); return 1
+    fi
+    sleep 60
+  done
+}
 
 # step <name> <cmd...>: run, log to logs/queue_<name>.log, record failure and go on
 step() {
@@ -39,11 +57,8 @@ gen() {
     --config_name "$name" --dataset MATH-500 --max_samples 500 --seed "$seed" --out_dir "$out" "$@"
 }
 
-# ---- 0. budget forcing (tmux session forcing) ----
-log "waiting for the forcing pipeline"
-while pgrep -f "run_pipeline.sh configs/forcing.yaml" > /dev/null || pgrep -x llama-server > /dev/null; do
-  sleep 60
-done
+# ---- 0. budget forcing (configs/forcing.yaml) ----
+wait_for 12 results/forcing/seed42/gguf-{bf16,q4_k_m,q3_k_m}+force{4,8,16}k/MATH-500.jsonl
 step report_forcing python scripts/forcing_report.py
 
 # ---- 1. nospace penalty ----

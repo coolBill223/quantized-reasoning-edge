@@ -105,7 +105,8 @@ def pilot(raw_dirs, out, title, only_datasets=None):
     md = [f"# {title}", "",
           f"{scope}, seed {', '.join(map(str, seeds))}, one sample per problem. "
           "Paper: full test sets, mean ± std over 3 seeds. "
-          f"Binomial SE at n=100 is about 3–5 pp, so |Δ| > {FLAG_PP:.0f} pp is ~1–1.5 SE, not by itself significant.", ""]
+          f"Binomial SE at n={min(sizes.values())} is about {se_pp(85, min(sizes.values())):.1f}–"
+          f"{se_pp(50, min(sizes.values())):.1f} pp (accuracy 85–50%); ⚠ marks |Δ| > {FLAG_PP:.0f} pp.", ""]
 
     rows = []
     for c, ds in keys:

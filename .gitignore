@@ -24,6 +24,7 @@ logs/*
 results/**/*.jsonl
 results/**/*.partial
 results/**/*.tmp
+results/**/*.server.log
 results/**/*.json
 results/**/raw/
 !results/.gitkeep

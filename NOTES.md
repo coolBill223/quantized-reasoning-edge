@@ -52,6 +52,28 @@ AWQ-W3 293/261/308 (BF16 20/17/17).
 - Not done: imatrix GGUFs (would be the fairer match for AWQ/GPTQ's calibrated quantization), and more seeds
   to pin down Q4_K_M truncation.
 
+### Generation-cap simulation on the GGUF runs
+
+`python scripts/budget.py --config configs/gguf.yaml --out results/gguf_budget` (same method as the
+vLLM simulation below; one seed). At 32k it reproduces the official accuracies exactly.
+
+| config | 8k acc / Mtok | 16k acc / Mtok | 32k acc / Mtok | truncated token share at 32k |
+|---|---|---|---|---|
+| llama.cpp BF16 | 76.8 / 1.96 | 83.4 / 2.52 | 85.0 / 3.02 | 15% |
+| Q8_0 | 75.8 / 1.97 | 82.6 / 2.52 | 84.2 / 3.00 | 22% |
+| Q4_K_M | 74.8 / 2.08 | 82.0 / 2.76 | 84.0 / 3.36 | 22% |
+| Q3_K_M | 72.4 / 2.15 | 78.6 / 2.88 | 80.2 / 3.72 | 39% |
+| *vLLM BF16 (3 seeds)* | *77.7 / 1.94* | *83.6 / 2.45* | *85.0 / 2.90* | *20%* |
+| *vLLM GPTQ-W3 (3 seeds)* | *68.4 / 2.12* | *72.7 / 2.97* | *74.4 / 4.21* | *49%* |
+
+![GGUF accuracy vs total tokens](results/gguf_budget.svg)
+
+- llama.cpp BF16's cap curve sits on top of vLLM BF16's, which is a third check that the two frameworks agree.
+- The vLLM conclusion carries over: going from 32k to 16k costs every GGUF config about 1.6–2.0 pp and saves
+  16–23% of the tokens. The saving is largest for Q3_K_M, where 39% of all tokens at 32k go to the 9%
+  of samples that never finish. On an edge device, a 16k cap is close to a free win for Q3_K_M.
+- Q3_K_M at 16k (78.6%, 2.88 M tokens) beats vLLM GPTQ-W3 at 32k (74.4%, 4.21 M) on both axes.
+
 ## 2026-10-31 — Full reproduction: MATH-500 (500) × 3 seeds, GSM8K (first 100) × 3 seeds
 
 Setup identical to the pilot except: MATH-500 all 500 problems, seeds 42/43/44 (pilot outputs

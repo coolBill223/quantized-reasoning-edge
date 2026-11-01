@@ -22,9 +22,12 @@ from transformers import AutoTokenizer
 import plan
 from analyze import ORDER, mean_std, table
 
-# categorical slots 1-5 of the dataviz reference palette (light), fixed order = ORDER
+# categorical slots 1-5 of the dataviz reference palette (light), fixed order = config order
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
-DASH = {"bf16": "", "awq-w4g128": "", "gptq-w4g128": "", "awq-w3g128": "6 4", "gptq-w3g128": "6 4"}
+
+
+def dash(c):
+    return "6 4" if "w3" in c or "q3" in c else ""
 
 
 def boxed_end(text):
@@ -70,20 +73,21 @@ def simulate(recs, cap):
 KEYS = [("acc", ".1f"), ("total_tok", ".0f"), ("trunc", ".1f"), ("trunc_tok_share", ".1f")]
 
 
-def svg(agg, datasets, caps, path):
+def svg(agg, datasets, caps, path, order, n_seeds):
     W, H, ml, mr, mt, mb, gap = 460, 380, 56, 16, 80, 48, 24
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W * len(datasets) + gap}" height="{H}" '
+    legend_w = ml + sum(36 + 7.2 * len(c) for c in order)   # one legend row may be wider than one panel
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{max(W * len(datasets) + gap, legend_w):.0f}" height="{H}" '
            'font-family="system-ui, sans-serif" font-size="12">',
            f'<rect width="100%" height="100%" fill="#fcfcfb"/>']
     lx = ml
-    for c, col in zip(ORDER, COLORS):
+    for c, col in zip(order, COLORS):
         out.append(f'<line x1="{lx}" x2="{lx + 22}" y1="56" y2="56" stroke="{col}" stroke-width="2" '
-                   f'stroke-dasharray="{DASH[c]}"/><circle cx="{lx + 11}" cy="56" r="4" fill="{col}"/>'
+                   f'stroke-dasharray="{dash(c)}"/><circle cx="{lx + 11}" cy="56" r="4" fill="{col}"/>'
                    f'<text x="{lx + 28}" y="60" fill="#0b0b0b">{c}</text>')
         lx += 36 + 7.2 * len(c)
     for p, ds in enumerate(datasets):
         x0 = p * (W + gap)
-        pts = {c: [agg[c, ds, cap] for cap in caps] for c in ORDER if (c, ds, caps[0]) in agg}
+        pts = {c: [agg[c, ds, cap] for cap in caps] for c in order if (c, ds, caps[0]) in agg}
         # log2 x axis: caps double, and AWQ-W3 spends ~4x more tokens than the rest
         toks = [a["total_tok"][0] / 1e6 for v in pts.values() for a in v]
         lo, hi = math.floor(math.log2(min(toks))), math.ceil(math.log2(max(toks)))
@@ -93,7 +97,8 @@ def svg(agg, datasets, caps, path):
         out.append(f'<text x="{x0 + ml}" y="22" fill="#0b0b0b" font-weight="600" font-size="13">'
                    f'{ds}: accuracy vs total tokens</text>'
                    f'<text x="{x0 + ml}" y="38" fill="#52514e">'
-                   f'points left→right: cap {" / ".join(f"{c // 1024}k" for c in caps)}; bars ± std over seeds</text>')
+                   f'points left→right: cap {" / ".join(f"{c // 1024}k" for c in caps)}'
+                   f'{"; bars ± std over seeds" if n_seeds > 1 else "; one seed"}</text>')
         for v in range(ymin, 101, 10):
             out.append(f'<line x1="{x0 + ml}" x2="{x0 + W - mr}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="#e8e7e3"/>'
                        f'<text x="{x0 + ml - 6}" y="{Y(v) + 4:.1f}" text-anchor="end" fill="#52514e">{v}</text>')
@@ -106,12 +111,12 @@ def svg(agg, datasets, caps, path):
         out.append(f'<text transform="translate({x0 + 14},{mt + (H - mt - mb) / 2}) rotate(-90)" '
                    'text-anchor="middle" fill="#52514e">accuracy % (answer within cap)</text>')
         for c, v in pts.items():
-            col, dash = COLORS[ORDER.index(c)], DASH[c]
+            col = COLORS[order.index(c)]
             xy = [(X(a["total_tok"][0]), Y(a["acc"][0]), a) for a in v]
-            out.append(f'<polyline fill="none" stroke="{col}" stroke-width="2" stroke-dasharray="{dash}" '
+            out.append(f'<polyline fill="none" stroke="{col}" stroke-width="2" stroke-dasharray="{dash(c)}" '
                        f'points="{" ".join(f"{x:.1f},{y:.1f}" for x, y, _ in xy)}"/>')
             for (x, y, a), cap in zip(xy, caps):
-                s = a["acc"][1]
+                s = 0 if math.isnan(a["acc"][1]) else a["acc"][1]
                 out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{Y(a["acc"][0] - s):.1f}" '
                            f'y2="{Y(a["acc"][0] + s):.1f}" stroke="{col}" stroke-width="1.5"/>'
                            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{col}" stroke="#fcfcfb" stroke-width="2">'
@@ -142,12 +147,15 @@ def main():
             per.setdefault((r.config, r.dataset, cap), []).append(simulate(recs, cap))
 
     datasets = list(cfg["datasets"])
+    order = [c for c in ORDER if c in cfg["configs"]] + [c for c in cfg["configs"] if c not in ORDER]
+    n_seeds = len(cfg["seeds"])
+    pm = lambda m, f: f"{m[0]:{f}} ± {m[1]:{f}}" if n_seeds > 1 else f"{m[0]:{f}}"
     agg = {k: {m: mean_std([s[m] for s in v]) for m, _ in KEYS} for k, v in per.items()}
     with open(f"{args.out}.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["config", "dataset", "cap", "seeds"] + [f"{m}_{x}" for m, _ in KEYS for x in ("mean", "std")])
         for ds in datasets:
-            for c in ORDER:
+            for c in order:
                 for cap in caps:
                     a = agg[c, ds, cap]
                     w.writerow([c, ds, cap, len(per[c, ds, cap])] + [round(v, 3) for m, _ in KEYS for v in a[m]])
@@ -157,16 +165,16 @@ def main():
           "extracted answer's last occurrence) ends within the first C output tokens. Total tokens = "
           "Σ min(output_tokens, C) over all problems of one seed. *truncated* = ran past C (or hit the original "
           "32768 limit); *truncated token share* = tokens spent on truncated samples / total tokens. "
-          "Mean ± std over seeds. Plot: `budget.svg`.", ""]
+          + ("Mean ± std over seeds. " if n_seeds > 1 else "One seed. ")
+          + f"Plot: `{os.path.basename(args.out)}.svg`.", ""]
     for ds in datasets:
-        rows = [[c, f"{cap // 1024}k", *(f"{agg[c, ds, cap][m][0]:{f}} ± {agg[c, ds, cap][m][1]:{f}}"
-                                          for m, f in KEYS)]
-                for c in ORDER for cap in caps]
+        rows = [[c, f"{cap // 1024}k", *(pm(agg[c, ds, cap][m], f) for m, f in KEYS)]
+                for c in order for cap in caps]
         md += [f"## {ds} ({cfg['datasets'][ds]} problems)", "",
                table(["config", "cap", "accuracy %", "total tokens", "truncated %", "truncated token share %"], rows), ""]
     with open(f"{args.out}.md", "w") as f:
         f.write("\n".join(md))
-    svg(agg, datasets, caps, f"{args.out}.svg")
+    svg(agg, datasets, caps, f"{args.out}.svg", order, n_seeds)
     print("\n".join(md))
     print(f"wrote {args.out}.csv, {args.out}.md, {args.out}.svg")
 

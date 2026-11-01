@@ -1,5 +1,57 @@
 # Notes
 
+## 2026-10-31 — GGUF bridge: llama.cpp BF16 / Q8_0 / Q4_K_M / Q3_K_M, MATH-500 (500), seed 42
+
+llama.cpp 0ec4027 built with CUDA 13.0 (sm_120). GGUFs from `convert_hf_to_gguf.py` + `llama-quantize`, **no imatrix**.
+`llama-server`, 12 slots × 32768 context (`--no-kv-unified --no-context-shift`, f16 KV, flash attention);
+requests send the HF-templated prompt token ids (no extra BOS), sampler chain temperature → top_p only
+(T=0.6, top_p=0.95, top_k/min_p/penalties off), seed 42, `n_predict = 32768 − prompt_len`. Graded with the
+same `grade()`; `scripts/generate_gguf.py`, `configs/gguf.yaml`. Wall time ≈ 7.4 h (CPU sampling bound,
+≈ 600 tok/s total). Full table: `results/gguf.md` (interim BF16/Q8_0 report: `results/gguf_bf16_q8.md`).
+File sizes: BF16 3.56 GB, Q8_0 1.89 GB, Q4_K_M 1.12 GB, Q3_K_M 0.92 GB (K-quants keep some tensors at
+higher precision, so Q3_K_M is ≈ 4.2 bpw overall and is not an apples-to-apples match for W3g128).
+
+### llama.cpp BF16 ≈ vLLM BF16: no framework effect
+
+| | vLLM s42 | vLLM 3 seeds | llama.cpp BF16 |
+|---|---|---|---|
+| accuracy | 84.8 | 85.0 ± 1.3 | 85.0 |
+| truncated | 20 (4.0%) | 54/1500 (3.6%) | 14 (2.8%), Fisher p = 0.48 vs pooled |
+| median / mean tokens | 2812 / 5809 | 2827 ± 50 | 2825 / 6037 |
+
+Per-problem correctness agreement with vLLM s42/s43/s44 is 89.8/86.4/87.4%, versus 86.2–86.8% between
+vLLM seeds; discordant pairs are symmetric (McNemar p ≥ 0.45). Mean log-length vs the 3-seed vLLM mean is
++0.020 ± 0.025. Prompt ids are identical, EOS is counted the same way (output_tokens = retokenized text + 1
+in both), and truncated samples stop at exactly prompt + output = 32768. The two frameworks differ only in
+RNG stream, so samples are not token-identical and only distributions can be compared. Only 4 of the
+14/20 truncated problems coincide, so which problems get truncated is mostly chance.
+
+### Quantized GGUF vs llama.cpp BF16 (same framework)
+
+| config | acc | Δ acc (McNemar) | truncated | Fisher p vs gguf-bf16 | both-correct length ratio (geo ± SE) | untruncated Δ acc (paired) |
+|---|---|---|---|---|---|---|
+| Q8_0 | 84.2 | −0.8 (29/25, p = 0.68) | 20 (4.0%) | 0.38 | 1.01 ± 0.03 | +0.6 |
+| Q4_K_M | 84.0 | −1.0 (29/24, p = 0.58) | 23 (4.6%) | 0.18 | 1.09 ± 0.03 | −0.6 |
+| Q3_K_M | 80.2 | −4.8 (46/22, p = 0.005) | 45 (9.0%) | 4e−5 | 1.14 ± 0.03 | −3.4 |
+
+For reference, vLLM truncation per seed: AWQ-W4 25/31/22, GPTQ-W4 27/35/30, GPTQ-W3 66/54/69,
+AWQ-W3 293/261/308 (BF16 20/17/17).
+
+- **Q4_K_M looks like W4.** Truncation rises from 2.8% to 4.6%, about the same as AWQ/GPTQ-W4 (5–7%), but
+  with one seed that is not significant (p = 0.18; the W4 rise needed 3 seeds to reach p < 0.05). The excess
+  tokens over BF16 all come from truncated samples (tail share ≈ 100%), just as for GPTQ-W4. Problems both
+  answer correctly are also ~9% longer (≈ 3 SE), which is closer to AWQ-W4 (1.14) than to GPTQ-W4 (1.00).
+- **Q3_K_M shows a W3-style rise in truncation**, clearly significant: 9% (3.2× BF16) and −4.8 pp accuracy,
+  again with the excess tokens all in the tail. That is between GPTQ-W3 (13%, −11 pp) and W4, and nowhere near
+  AWQ-W3's looping collapse (59%). At ≈ 4.2 bpw it carries more bits than W3g128, so the milder effect is
+  expected. Untruncated paired accuracy drops 3.4 pp, so Q3_K_M loses some accuracy even on problems it
+  finishes, not only through truncation.
+- **Q8_0** is lossless within noise on every metric.
+- The pattern holds across the framework change: quantization damage shows up first as more runaway/looping
+  generations hitting the cap, and only at 3-bit-class precision does accuracy on finished problems fall.
+- Not done: imatrix GGUFs (would be the fairer match for AWQ/GPTQ's calibrated quantization), and more seeds
+  to pin down Q4_K_M truncation.
+
 ## 2026-10-31 — Full reproduction: MATH-500 (500) × 3 seeds, GSM8K (first 100) × 3 seeds
 
 Setup identical to the pilot except: MATH-500 all 500 problems, seeds 42/43/44 (pilot outputs

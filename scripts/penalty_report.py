@@ -7,6 +7,7 @@ length ratio penalty/base, and how often the markers still occur.
 """
 import argparse
 import math
+import os
 import statistics
 
 from transformers import AutoTokenizer
@@ -87,8 +88,9 @@ def main():
                               f"{ratio(lambda i: True):.2f}", f"{ratio(both):.2f} (n={sum(map(both, recs))})",
                               f"{d_fin:+.1f} (n={len(fin)})", f"{len(trunc(base) - trunc(recs))} / {len(trunc(recs) - trunc(base))}"])
 
-    out = [f"# Overthinking-marker logit penalty (arXiv:2606.00206) on llama.cpp GGUF, {args.dataset}, seed 42", "",
-           "Penalty runs vs the same GGUF without penalty (results/gguf/seed42): same seed, problems, sampling. "
+    seed = os.path.basename(os.path.normpath(args.raw_dir)).removeprefix("seed")
+    out = [f"# Overthinking-marker logit penalty (arXiv:2606.00206) on llama.cpp GGUF, {args.dataset}, seed {seed}", "",
+           f"Penalty runs vs the same GGUF without penalty ({args.base_dir}): same seed, problems, sampling. "
            "`paper` = the paper's 50 leading-space markers (49: \" recheck\" is two tokens); `nospace` additionally "
            "penalizes the no-space capitalized forms (\"Wait\", \"But\", \"Alternatively\", ... at paragraph start), "
            "our extension. Markers per 1k tokens counted on retokenized output.", "",

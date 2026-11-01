@@ -1,6 +1,6 @@
 """Budget forcing (configs/forcing.yaml) vs plain truncation at the same budget.
 
-A forcing config is named <base>+force<k>k and was built from the first B tokens of <base> in
+A forcing config is named <base>+force<k>k (<base> may itself contain "+", e.g. a penalty run) and was built from the first B tokens of <base> in
 --base_dir. Truncation = budget.py's offline simulation of <base> at cap B (correct only if the
 final answer ends within B tokens). Both see the same prefixes, so per problem: *rescued* =
 wrong under truncation, right with forcing; *lost* = the reverse (the forced answer replaced a
@@ -9,6 +9,7 @@ its own prefixes, so its per-problem columns are not a paired comparison.
 """
 import argparse
 import math
+import os
 import re
 
 from transformers import AutoTokenizer
@@ -28,7 +29,7 @@ def main():
 
     runs, bases = load_dir(args.raw_dir), load_dir(args.base_dir)
     tok = AutoTokenizer.from_pretrained(args.tokenizer)
-    key = lambda c: (c.split("+")[0], int(re.search(r"force(\d+)k", c).group(1)))
+    key = lambda c: (lambda m: (m.group(1), int(m.group(2))))(re.match(r"(.+)\+force(\d+)k", c))
     rows = []
     for c in sorted((c for c, ds in runs if ds == args.dataset), key=key):
         base_name, k = key(c)
@@ -51,10 +52,11 @@ def main():
                      f"{closed}/{len(forced)}",
                      f"{sim['total_tok'] / 1e6:.3f}", f"{total / 1e6:.3f}"])
 
-    out = [f"# Budget forcing vs truncation, llama.cpp GGUF, {args.dataset}, seed 42", "",
+    seed = os.path.basename(os.path.normpath(args.raw_dir)).removeprefix("seed")
+    out = [f"# Budget forcing vs truncation, llama.cpp GGUF, {args.dataset}, seed {seed}", "",
            "At budget B the output is not cut: `\\n</think>\\n\\nThe final answer is \\boxed{` is appended (without "
            "`</think>` if it was already emitted) and the model writes ≤ 64 more tokens. The first B tokens are those "
-           "of the 32k run (results/gguf/seed42), so *truncation* (offline: correct only if the final answer ends "
+           f"of the 32k run ({args.base_dir}), so *truncation* (offline: correct only if the final answer ends "
            "within B) and *forcing* see identical prefixes. *rescued / lost* = problems wrong→right / right→wrong "
            "going from truncation to forcing. *closed* = forced continuations that completed the `\\boxed{}`. "
            "Total tokens include the forced string and continuation.", "",

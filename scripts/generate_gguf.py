@@ -8,8 +8,10 @@ generate.py, so analyze.py reads the output unchanged. finish_reason: llama.cpp 
 
 --budget B (budget forcing): when the output reaches B tokens it is not cut; instead
 FORCE (or, if </think> was already emitted, FORCE_AFTER_THINK) is appended and the model
-continues for at most --answer_tokens tokens. finish_reason "forced"; output_tokens counts the
-B tokens, the forced string and the continuation. With --prefix_from <dir of a finished run>
+continues for at most --answer_tokens tokens. The continuation is kept only up to the brace that
+closes the forced \\boxed{ (the model tends to go on with an explanation and more \\boxed{}s), as
+if generation stopped there. finish_reason "forced"; output_tokens counts the B tokens, the forced
+string and the kept continuation (answer_tokens; answer_tokens_generated = before the cut). With --prefix_from <dir of a finished run>
 the first B tokens are taken from that run (same seed and problems) instead of being generated
 again: outputs that finished within B are kept as they are, so the result is paired one to one
 with an offline truncation of that run (budget.py).
@@ -189,14 +191,23 @@ def main():
                 ids, text = out["tokens"], out["content"]
             force = FORCE_AFTER_THINK if "</think>" in text else FORCE
             out = complete(prompt_ids[idx] + ids + force_ids[force], args.answer_tokens)
-            extra.update(forced=True, answer_tokens=out["tokens_predicted"], closed=closes_brace(out["content"]))
-            return idx, (text + force + out["content"], len(ids) + len(force_ids[force]) + out["tokens_predicted"],
-                         "forced", extra)
+            extra.update(forced=True, cont_ids=out["tokens"], cont_text=out["content"])
+            return idx, (text + force, len(ids) + len(force_ids[force]), "forced", extra)
 
         try:
             with open(partial_path, "a") as f, ThreadPoolExecutor(args.parallel) as pool:
                 for fut in as_completed([pool.submit(run, i) for i in todo]):
                     idx, (text, n_tokens, finish, extra) = fut.result()
+                    if extra.get("forced"):
+                        # keep the continuation up to the brace closing the forced \boxed{ (main thread: tokenizer)
+                        cont, text_cont = extra.pop("cont_ids"), extra.pop("cont_text")
+                        k = next((k for k in range(1, len(cont) + 1)
+                                  if closes_brace(tokenizer.decode(cont[:k]))), None)
+                        if k is not None:
+                            text_cont = tokenizer.decode(cont[:k])
+                        extra.update(closed=k is not None, answer_tokens=k or len(cont),
+                                     answer_tokens_generated=len(cont))
+                        text, n_tokens = text + text_cont, n_tokens + (k or len(cont))
                     row = ds[idx]
                     correct, extracted, gold_extracted = grade(args.dataset, gold_text(args.dataset, row), text)
                     rec = {

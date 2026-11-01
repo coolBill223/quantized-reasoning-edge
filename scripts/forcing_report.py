@@ -44,7 +44,7 @@ def main():
         closed = sum(r["closed"] for r in forced)
         n = len(recs)
         total = sum(r["output_tokens"] for r in recs.values())
-        rows.append([base_name, f"{k}k", f"{sim['acc']:.1f}", f"{100 * len(ok) / n:.1f}",
+        rows.append([c, f"{k}k", f"{sim['acc']:.1f}", f"{100 * len(ok) / n:.1f}",
                      f"{100 * (len(ok) - len(sim_ok)) / n:+.1f}",
                      f"{len(forced)}", f"{len(ok - sim_ok)} / {len(sim_ok - ok)}",
                      f"{100 * sum(r['correct'] for r in forced) / len(forced):.1f}" if forced else "–",

@@ -1,5 +1,46 @@
 # Notes
 
+## 2026-11-01 — Overthinking-marker logit penalty (Lotfi et al., arXiv:2606.00206) on llama.cpp GGUF, MATH-500 (500), seed 42
+
+Method from the paper's LaTeX source: at every step subtract a fixed λ from the logits of 50 curated
+"overthinking markers" (all with a leading space: " Wait", " But", " perhaps", " maybe", " Alternatively",
+" wrong", ...; full list in `scripts/markers.py`). There is no single λ: the paper sweeps
+λ ∈ {0.5, 0.7, 1.0, 1.5, 2.0, 2.6, 3.0, 4.0} and reports the best λ per configuration (picked on the test set).
+Reported for 1.5B on MATH-500: BF16 85.6 → 85.8 (5.2k → 4.5k tokens), AWQ-W3 47.0 → 61.2 (23.4k → 12.9k).
+
+Ours: `llama-server` `logit_bias = −λ` on those token ids (llama.cpp adds it to the logits before temperature
+and top-p, matching the paper's equation). Everything else is as in the GGUF runs, which serve as the paired
+no-penalty baseline (same seed and problems). In Qwen's tokenizer " recheck" is two tokens, so it is skipped
+(49 ids). `configs/penalty.yaml`, `scripts/penalty_report.py` → `results/penalty.md`. Wall time 8.1 h for 5 runs.
+
+| config | acc | Δ acc (gained/lost) | truncated | Fisher p | untruncated Δ acc (paired) | length ratio (geo) | markers / 1k tok, paper list / no-space forms |
+|---|---|---|---|---|---|---|---|
+| Q3_K_M | 80.2 | – | 9.0% (45) | – | – | – | 12.1 / 12.2 |
+| Q3_K_M λ=1 | 81.0 | +0.8 (38/34) | 9.6% (48) | 0.83 | +3.1 | 0.90 | 4.7 / 11.4 |
+| Q3_K_M λ=2 | 80.2 | 0.0 (36/36) | 7.4% (37) | 0.42 | −0.9 | 0.85 | 2.6 / 12.8 |
+| Q3_K_M λ=4 | 80.0 | −0.2 (33/34) | 7.0% (35) | 0.29 | +0.2 | 0.83 | 0.6 / 12.4 |
+| Q3_K_M λ=2, + no-space forms | 79.6 | −0.6 (39/42) | **2.8% (14)** | 4e−5 | −2.5 | **0.58** | 2.0 / 1.7 |
+| BF16 | 85.0 | – | 2.8% (14) | – | – | – | 12.6 / 10.5 |
+| BF16 λ=2 | 82.8 | −2.2 (21/32, p = 0.17) | 2.4% (12) | 0.84 | −1.7 | 0.90 | 2.6 / 9.0 |
+
+- **The paper's penalty, as specified, shortens outputs by 10–17%, in line with its 12–23%, and leaves
+  accuracy unchanged** (every Δ within McNemar noise). **It does not fix Q3_K_M's truncation:** 9.0% → 7.0–9.6%,
+  none of it significant. The truncated sets churn rather than shrink (λ=2: 30 problems no longer truncated,
+  22 newly truncated).
+- **Why: the markers that matter most are not on the list.** R1 opens a new reasoning branch at the start of a
+  paragraph, `\n\nWait,`, `\n\nBut`, `\n\nAlternatively`, and those are the no-space token ids. The paper lists
+  only the leading-space forms. With λ=4 the listed markers almost vanish (12.1 → 0.6 per 1k tokens), yet the
+  no-space forms stay at about 12 per 1k and truncation barely moves.
+- **Adding the 7 capitalized no-space forms** (Wait, But, Alternatively, However, Instead, Hmm, Or) is our
+  extension. At λ=2 it brings Q3_K_M's truncation down to BF16's level (2.8%) and cuts length by 42%, for
+  −0.6 pp accuracy (not significant). The paired untruncated accuracy drops 2.5 pp, though, so part of the
+  suppressed backtracking was useful. That makes it a length/accuracy trade-off rather than a free win.
+- BF16 λ=2: −2.2 pp, not significant, but the opposite sign to the paper's +0.2. One seed cannot settle this.
+- The paper's best-λ-per-config selection on the test set flatters its numbers. Across our λ sweep, accuracy
+  differences stay within ±1 pp, i.e. within noise.
+- Next: λ sweep and more seeds for the no-space variant; check whether the paper's code actually used
+  leading-space ids only (its token table says so explicitly).
+
 ## 2026-10-31 — GGUF bridge: llama.cpp BF16 / Q8_0 / Q4_K_M / Q3_K_M, MATH-500 (500), seed 42
 
 llama.cpp 0ec4027 built with CUDA 13.0 (sm_120). GGUFs from `convert_hf_to_gguf.py` + `llama-quantize`, **no imatrix**.

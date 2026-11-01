@@ -65,7 +65,7 @@ def main():
         else:
             cmd = [sys.executable, "scripts/generate.py", "--model", run.model]
         cmd += ["--config_name", run.config, "--dataset", run.dataset, "--max_samples", str(run.n),
-                "--seed", str(run.seed), "--out_dir", run.out_dir]
+                "--seed", str(run.seed), "--out_dir", run.out_dir, *run.extra]
         print(f"[{tag}] -> {log}", flush=True)
         with open(log, "w") as f:
             rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT)

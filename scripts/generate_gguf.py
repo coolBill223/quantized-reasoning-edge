@@ -6,6 +6,10 @@ llama.cpp samplers off), max_new_tokens = 32768 - prompt length, grading and rec
 generate.py, so analyze.py reads the output unchanged. finish_reason: llama.cpp stop_type
 "limit" -> "length", anything else -> "stop".
 
+--penalty L subtracts L from the logits of the overthinking markers (--markers, see markers.py)
+at every step via llama.cpp logit_bias, which is applied before temperature and top-p, as in
+the logit penalty of arXiv:2606.00206.
+
 Starts its own llama-server with --parallel slots of --max_model_length context each (no
 unified KV cache, no context shift, f16 KV cache), then keeps --parallel requests in flight.
 Resumable exactly like generate.py: finished problems are appended to <out>.partial and skipped
@@ -21,6 +25,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from generate import DATASETS, PROMPT_SUFFIX, gold_text, grade, load_partial
+from markers import marker_ids
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(ROOT, "third_party", "llama.cpp", "build", "bin", "llama-server")
@@ -40,6 +45,8 @@ def parse_args():
     p.add_argument("--max_model_length", type=int, default=32768)
     p.add_argument("--parallel", type=int, default=8, help="server slots = requests in flight")
     p.add_argument("--port", type=int, default=8090)
+    p.add_argument("--penalty", type=float, default=0.0, help="logit penalty on the overthinking markers")
+    p.add_argument("--markers", default="paper", choices=["paper", "paper+nospace"])
     p.add_argument("--overwrite", action="store_true")
     return p.parse_args()
 
@@ -100,6 +107,13 @@ def main():
                                              tokenize=False, add_generation_prompt=True) for row in ds]
     prompt_ids = [tokenizer(p, add_special_tokens=False).input_ids for p in prompts]
 
+    logit_bias = []
+    if args.penalty:
+        ids, skipped = marker_ids(tokenizer, args.markers)
+        logit_bias = [[i, -args.penalty] for i in sorted(ids)]
+        print(f"penalty {args.penalty} on {len(ids)} {args.markers} markers (skipped, not one token: {skipped}): "
+              f"{sorted(ids.values())}", flush=True)
+
     done = load_partial(partial_path)
     todo = [i for i in range(len(ds)) if i not in done]
     print(f"{len(done)}/{len(ds)} already done, {len(todo)} to generate", flush=True)
@@ -115,7 +129,7 @@ def main():
                     "samplers": ["temperature", "top_p"], "top_k": 0, "min_p": 0.0, "typical_p": 1.0,
                     "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0,
                     "dry_multiplier": 0.0, "xtc_probability": 0.0, "top_n_sigma": -1.0,
-                    "cache_prompt": False, "stream": False}
+                    "logit_bias": logit_bias, "cache_prompt": False, "stream": False}
             return idx, post(args.port, "/completion", body, timeout=6 * 3600)
 
         try:

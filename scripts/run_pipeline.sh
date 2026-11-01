@@ -5,6 +5,7 @@
 #   tmux new -s pipeline scripts/run_pipeline.sh
 #   tmux new -s full scripts/run_pipeline.sh configs/full.yaml
 #   tmux new -s gguf scripts/run_pipeline.sh configs/gguf.yaml   (llama.cpp GGUF bridge)
+#   tmux new -s penalty scripts/run_pipeline.sh configs/penalty.yaml   (logit penalty on GGUF)
 # Everything (status table, step markers, error summaries) is appended to logs/pipeline.log.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -36,9 +37,13 @@ if grep -q '\.gguf' "$CONFIG"; then
   # GGUF bridge: llama.cpp conversion instead of calibration + AWQ/GPTQ
   run_step "1/3 GGUF convert + quantize (logs/gguf_convert.log)" bash -c 'scripts/gguf_convert.sh >> logs/gguf_convert.log 2>&1'
   run_step "2/3 eval ($CONFIG)" python scripts/run_eval.py --config "$CONFIG"
-  run_step "3/3 analyze vs vLLM seed 42 -> results/gguf.md" \
-    python scripts/analyze.py --raw_dir results/gguf/seed42 results/full/seed42 --datasets MATH-500 \
-      --out results/gguf.md --title "GGUF (llama.cpp) vs vLLM, MATH-500, seed 42"
+  if grep -q 'penalty:' "$CONFIG"; then
+    run_step "3/3 penalty vs no penalty -> results/penalty.md" python scripts/penalty_report.py
+  else
+    run_step "3/3 analyze vs vLLM seed 42 -> results/gguf.md" \
+      python scripts/analyze.py --raw_dir results/gguf/seed42 results/full/seed42 --datasets MATH-500 \
+        --out results/gguf.md --title "GGUF (llama.cpp) vs vLLM, MATH-500, seed 42"
+  fi
   echo "=== $(date '+%F %T') done"
   status
   exit 0

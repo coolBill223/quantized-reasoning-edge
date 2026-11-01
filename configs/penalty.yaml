@@ -1,0 +1,24 @@
+# Overthinking-marker logit penalty (Lotfi et al., arXiv:2606.00206) on llama.cpp GGUF, MATH-500 all 500, seed 42.
+# Same server, prompt and sampling as configs/gguf.yaml; the only change is logit_bias = -penalty on the markers
+# (scripts/markers.py). Config <base>+<tag> is compared with <base> in results/gguf/seed42 (penalty_report.py).
+# The paper sweeps lambda in {0.5..4.0} and reports the best per config; we fix lambda = 2.0 (mid-sweep).
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B   # tokenizer / chat template
+datasets:
+  MATH-500: 500
+seeds: [42]
+out_dir: results/penalty
+summary: results/penalty.md     # written by penalty_report.py
+parallel: 12
+configs:
+  gguf-q3_k_m+pen2.0:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    penalty: 2.0
+    markers: paper
+  gguf-bf16+pen2.0:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+    penalty: 2.0
+    markers: paper
+  gguf-q3_k_m+pen2.0-nospace:     # extension: also "Wait", "But", ... without the leading space
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    penalty: 2.0
+    markers: paper+nospace

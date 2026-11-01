@@ -6,6 +6,7 @@
 #   tmux new -s full scripts/run_pipeline.sh configs/full.yaml
 #   tmux new -s gguf scripts/run_pipeline.sh configs/gguf.yaml   (llama.cpp GGUF bridge)
 #   tmux new -s penalty scripts/run_pipeline.sh configs/penalty.yaml   (logit penalty on GGUF)
+#   tmux new -s forcing scripts/run_pipeline.sh configs/forcing.yaml   (budget forcing on GGUF)
 # Everything (status table, step markers, error summaries) is appended to logs/pipeline.log.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -39,6 +40,8 @@ if grep -q '\.gguf' "$CONFIG"; then
   run_step "2/3 eval ($CONFIG)" python scripts/run_eval.py --config "$CONFIG"
   if grep -q 'penalty:' "$CONFIG"; then
     run_step "3/3 penalty vs no penalty -> results/penalty.md" python scripts/penalty_report.py
+  elif grep -q 'budget:' "$CONFIG"; then
+    run_step "3/3 budget forcing vs truncation -> results/forcing.md" python scripts/forcing_report.py
   else
     run_step "3/3 analyze vs vLLM seed 42 -> results/gguf.md" \
       python scripts/analyze.py --raw_dir results/gguf/seed42 results/full/seed42 --datasets MATH-500 \

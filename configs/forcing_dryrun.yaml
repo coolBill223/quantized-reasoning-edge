@@ -1,0 +1,31 @@
+# Dry run of configs/forcing.yaml on the first 5 problems: B = 1k so every sample is forced, B = 4k on
+# Q3_K_M (one forced, four natural), and one fresh run without --prefix_from to test that path.
+#   python scripts/run_eval.py --config configs/forcing_dryrun.yaml
+#   python scripts/forcing_report.py --raw_dir results/forcing_dryrun/seed42 --out results/forcing_dryrun.md
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+datasets:
+  MATH-500: 5
+seeds: [42]
+out_dir: results/forcing_dryrun
+summary: results/forcing_dryrun.md
+parallel: 12
+configs:
+  gguf-bf16+force1k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+    budget: 1024
+    prefix_from: results/gguf/seed42/gguf-bf16
+  gguf-q4_k_m+force1k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+    budget: 1024
+    prefix_from: results/gguf/seed42/gguf-q4_k_m
+  gguf-q3_k_m+force1k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 1024
+    prefix_from: results/gguf/seed42/gguf-q3_k_m
+  gguf-q3_k_m+force4k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 4096
+    prefix_from: results/gguf/seed42/gguf-q3_k_m
+  gguf-q3_k_m+force1k-fresh:      # generates its own first 1k tokens; not paired with truncation
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 1024

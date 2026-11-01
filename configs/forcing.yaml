@@ -1,0 +1,49 @@
+# Budget forcing on llama.cpp GGUF, MATH-500 all 500, seed 42. At B output tokens the output is not cut:
+# "\n</think>\n\nThe final answer is \boxed{" is appended and the model writes at most 64 more tokens
+# (generate_gguf.py --budget). The first B tokens come from the finished 32k runs in results/gguf/seed42
+# (--prefix_from), so each config is paired one to one with the offline truncation at B (budget.py) and
+# only the forced continuations need the GPU. forcing_report.py compares the two.
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B   # tokenizer / chat template
+datasets:
+  MATH-500: 500
+seeds: [42]
+out_dir: results/forcing
+summary: results/forcing.md     # written by forcing_report.py
+parallel: 12
+configs:
+  gguf-bf16+force4k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+    budget: 4096
+    prefix_from: results/gguf/seed42/gguf-bf16
+  gguf-bf16+force8k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+    budget: 8192
+    prefix_from: results/gguf/seed42/gguf-bf16
+  gguf-bf16+force16k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+    budget: 16384
+    prefix_from: results/gguf/seed42/gguf-bf16
+  gguf-q4_k_m+force4k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+    budget: 4096
+    prefix_from: results/gguf/seed42/gguf-q4_k_m
+  gguf-q4_k_m+force8k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+    budget: 8192
+    prefix_from: results/gguf/seed42/gguf-q4_k_m
+  gguf-q4_k_m+force16k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+    budget: 16384
+    prefix_from: results/gguf/seed42/gguf-q4_k_m
+  gguf-q3_k_m+force4k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 4096
+    prefix_from: results/gguf/seed42/gguf-q3_k_m
+  gguf-q3_k_m+force8k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 8192
+    prefix_from: results/gguf/seed42/gguf-q3_k_m
+  gguf-q3_k_m+force16k:
+    model: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf
+    budget: 16384
+    prefix_from: results/gguf/seed42/gguf-q3_k_m

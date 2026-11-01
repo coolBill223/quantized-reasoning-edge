@@ -6,6 +6,14 @@ llama.cpp samplers off), max_new_tokens = 32768 - prompt length, grading and rec
 generate.py, so analyze.py reads the output unchanged. finish_reason: llama.cpp stop_type
 "limit" -> "length", anything else -> "stop".
 
+--budget B (budget forcing): when the output reaches B tokens it is not cut; instead
+FORCE (or, if </think> was already emitted, FORCE_AFTER_THINK) is appended and the model
+continues for at most --answer_tokens tokens. finish_reason "forced"; output_tokens counts the
+B tokens, the forced string and the continuation. With --prefix_from <dir of a finished run>
+the first B tokens are taken from that run (same seed and problems) instead of being generated
+again: outputs that finished within B are kept as they are, so the result is paired one to one
+with an offline truncation of that run (budget.py).
+
 --penalty L subtracts L from the logits of the overthinking markers (--markers, see markers.py)
 at every step via llama.cpp logit_bias, which is applied before temperature and top-p, as in
 the logit penalty of arXiv:2606.00206.
@@ -27,6 +35,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from generate import DATASETS, PROMPT_SUFFIX, gold_text, grade, load_partial
 from markers import marker_ids
 
+FORCE = "\n</think>\n\nThe final answer is \\boxed{"
+FORCE_AFTER_THINK = "\n\nThe final answer is \\boxed{"
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(ROOT, "third_party", "llama.cpp", "build", "bin", "llama-server")
 
@@ -47,8 +58,21 @@ def parse_args():
     p.add_argument("--port", type=int, default=8090)
     p.add_argument("--penalty", type=float, default=0.0, help="logit penalty on the overthinking markers")
     p.add_argument("--markers", default="paper", choices=["paper", "paper+nospace"])
+    p.add_argument("--budget", type=int, default=0, help="budget forcing at B output tokens (0: off)")
+    p.add_argument("--answer_tokens", type=int, default=64, help="max tokens after the forced string")
+    p.add_argument("--prefix_from", default=None, help="finished run dir to take the first B tokens from")
     p.add_argument("--overwrite", action="store_true")
     return p.parse_args()
+
+
+def closes_brace(text):
+    """True if text closes the brace opened by the forced \\boxed{."""
+    depth = 1
+    for ch in text:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if depth == 0:
+            return True
+    return False
 
 
 def post(port, path, body, timeout):
@@ -114,6 +138,19 @@ def main():
         print(f"penalty {args.penalty} on {len(ids)} {args.markers} markers (skipped, not one token: {skipped}): "
               f"{sorted(ids.values())}", flush=True)
 
+    prefix = {}
+    if args.budget and args.prefix_from:
+        # tokenize in the main thread (the tokenizer is shared); re-tokenized text = generated ids up to rare merges
+        base = {r["idx"]: r for r in map(json.loads, open(f"{args.prefix_from}/{args.dataset}.jsonl"))}
+        assert all(base[i]["seed"] == args.seed for i in range(len(ds))), args.prefix_from
+        for i in range(len(ds)):
+            if base[i]["output_tokens"] <= args.budget:
+                prefix[i] = base[i]
+            else:
+                ids = tokenizer(base[i]["output"], add_special_tokens=False).input_ids[:args.budget]
+                prefix[i] = (ids, tokenizer.decode(ids))
+    force_ids = {f: tokenizer(f, add_special_tokens=False).input_ids for f in (FORCE, FORCE_AFTER_THINK)}
+
     done = load_partial(partial_path)
     todo = [i for i in range(len(ds)) if i not in done]
     print(f"{len(done)}/{len(ds)} already done, {len(todo)} to generate", flush=True)
@@ -123,22 +160,45 @@ def main():
         lock = threading.Lock()
         t0 = time.time()
 
-        def run(idx):
-            body = {"prompt": prompt_ids[idx], "n_predict": args.max_model_length - len(prompt_ids[idx]),
+        def complete(prompt, n_predict):
+            body = {"prompt": prompt, "n_predict": n_predict,
                     "temperature": args.temperature, "top_p": args.top_p, "seed": args.seed,
                     "samplers": ["temperature", "top_p"], "top_k": 0, "min_p": 0.0, "typical_p": 1.0,
                     "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0,
                     "dry_multiplier": 0.0, "xtc_probability": 0.0, "top_n_sigma": -1.0,
-                    "logit_bias": logit_bias, "cache_prompt": False, "stream": False}
-            return idx, post(args.port, "/completion", body, timeout=6 * 3600)
+                    "logit_bias": logit_bias, "cache_prompt": False, "stream": False, "return_tokens": True}
+            return post(args.port, "/completion", body, timeout=6 * 3600)
+
+        def run(idx):
+            """-> idx, (output text, output tokens, finish_reason, extra record fields)"""
+            limit = args.max_model_length - len(prompt_ids[idx])
+            if not args.budget:
+                out = complete(prompt_ids[idx], limit)
+                return idx, (out["content"], out["tokens_predicted"],
+                             "length" if out.get("stop_type") == "limit" else "stop", {})
+            extra = {"budget": args.budget, "forced": False}
+            if args.prefix_from:
+                if isinstance(prefix[idx], dict):
+                    r = prefix[idx]
+                    return idx, (r["output"], r["output_tokens"], r["finish_reason"], extra)
+                ids, text = prefix[idx]
+            else:
+                out = complete(prompt_ids[idx], min(args.budget, limit))
+                if out.get("stop_type") != "limit":
+                    return idx, (out["content"], out["tokens_predicted"], "stop", extra)
+                ids, text = out["tokens"], out["content"]
+            force = FORCE_AFTER_THINK if "</think>" in text else FORCE
+            out = complete(prompt_ids[idx] + ids + force_ids[force], args.answer_tokens)
+            extra.update(forced=True, answer_tokens=out["tokens_predicted"], closed=closes_brace(out["content"]))
+            return idx, (text + force + out["content"], len(ids) + len(force_ids[force]) + out["tokens_predicted"],
+                         "forced", extra)
 
         try:
             with open(partial_path, "a") as f, ThreadPoolExecutor(args.parallel) as pool:
                 for fut in as_completed([pool.submit(run, i) for i in todo]):
-                    idx, out = fut.result()
+                    idx, (text, n_tokens, finish, extra) = fut.result()
                     row = ds[idx]
-                    correct, extracted, gold_extracted = grade(args.dataset, gold_text(args.dataset, row),
-                                                               out["content"])
+                    correct, extracted, gold_extracted = grade(args.dataset, gold_text(args.dataset, row), text)
                     rec = {
                         "idx": idx,
                         "id": row.get("unique_id", f"{args.dataset}/test/{idx}"),
@@ -146,12 +206,13 @@ def main():
                         "dataset": args.dataset,
                         "seed": args.seed,
                         "question": row[qfield],
-                        "output": out["content"],
-                        "output_tokens": out["tokens_predicted"],
-                        "finish_reason": "length" if out.get("stop_type") == "limit" else "stop",
+                        "output": text,
+                        "output_tokens": n_tokens,
+                        "finish_reason": finish,
                         "extracted_answer": extracted,
                         "gold": gold_extracted,
                         "correct": correct,
+                        **extra,
                     }
                     with lock:
                         f.write(json.dumps(rec, ensure_ascii=False) + "\n")

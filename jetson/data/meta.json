@@ -1,0 +1,29 @@
+{
+ "dataset": "MATH-500",
+ "tokenizer": "modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B",
+ "n": 500,
+ "force": "\n</think>\n\nThe final answer is \\boxed{",
+ "force_ids": [
+  198,
+  151649,
+  271,
+  785,
+  1590,
+  4226,
+  374,
+  1124,
+  79075,
+  90
+ ],
+ "force_after_think": "\n\nThe final answer is \\boxed{",
+ "force_after_think_ids": [
+  271,
+  785,
+  1590,
+  4226,
+  374,
+  1124,
+  79075,
+  90
+ ]
+}

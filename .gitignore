@@ -45,3 +45,4 @@ jetson/results*/**/*.jsonl
 jetson/results*/**/*.partial
 jetson/results*/**/*.log
 jetson/idle/*.log
+!jetson/data/

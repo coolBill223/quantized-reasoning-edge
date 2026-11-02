@@ -1,5 +1,32 @@
 # Notes
 
+## 2026-11-02 — Answer-convergence early stopping (offline), 7B GGUF, Jetson package
+
+**Convergence stopping** (`scripts/convergence.py`, `convergence_report.py`, `results/convergence.md`), offline
+on the 32k GGUF runs, bf16 / q4_k_m / q3_k_m × seeds 42–44: stop where one answer has been stated k+1 times in
+the thinking (first + k repeats), output it at the cost of the forced answer string. Intermediate answers are
+not boxed (`\boxed` in the thinking is almost only the final one just before `</think>`), so "an answer
+appears" needs a text detector:
+- *strict* (`\boxed{}`, "answer is …"): fires on only 22–27 % of problems (k=2), late (85–92 % into the
+  thinking), saves 5–10 % of tokens for −0.2 to −0.9 pp. Capped by forcing it saves 2–6 % over forcing alone
+  for −0.2 to −1.0 pp.
+- *broad* (also "So/Therefore/Thus … is/= …"): fires on 65–74 %, saves ~50 % of tokens, but the stopped answer
+  agrees with the final one only ~50 % of the time: −19 to −20 pp (k=2), −12 to −14 pp (k=3).
+- Budget forcing at 8k dominates both: +0.1 to −0.8 pp for −32 to −41 % tokens. Text-level convergence is
+  either too late (strict) or catches intermediate results (broad); a probe that asks the model for its
+  current answer would be needed to do better.
+
+**7B** (`scripts/queue_7b.sh`, `size_report.py` → `results/7b.md`): DeepSeek-R1-Distill-Qwen-7B GGUF Q4_K_M
+and Q8_0, MATH-500 first 200, seed 42, 32k, same server and sampling as 1.5B; 5 / 3 slots (f16 KV is 1.75 GiB
+per 32k slot for 7B). Same tokenizer and chat template as 1.5B (byte-identical files).
+`scripts/gguf_convert.sh` now takes the model dir and quant list as arguments.
+
+**Jetson package** (`jetson/`, see its README): llama.cpp 0ec4027 for sm_87, GGUF manifest with sha256,
+prompts pre-tokenized on the workstation (no tokenizer or datasets on the device; same token ids), per-problem
+energy from tegrastats integrated over each problem's start–end, idle measured separately and subtracted,
+budget forcing with the forced continuation streamed and cut when the `\boxed{` closes. Dry-run on the
+workstation with `fake_tegrastats.py` (CPU server): flow, forcing cut, energy integral and grading work.
+
 ## 2026-11-01 — Overthinking-marker logit penalty (Lotfi et al., arXiv:2606.00206) on llama.cpp GGUF, MATH-500 (500), seed 42
 
 Method from the paper's LaTeX source: at every step subtract a fixed λ from the logits of 50 curated

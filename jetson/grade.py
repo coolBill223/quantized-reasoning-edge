@@ -1,0 +1,72 @@
+"""Grade eval_power.py outputs and summarize accuracy, tokens, time and energy.
+
+Grading is the workstation's (scripts/generate.py grade(): math_verify, LaTeX gold, boxed-first prediction).
+Needs `pip install math-verify==0.9.0` (pulls latex2sympy2_extended, sympy, antlr4 runtime); run it on the
+Jetson or copy the results back. Fills correct / extracted_answer / gold in place, so scripts/analyze.py and
+the other workstation reports read the files unchanged, and writes a summary table (--out).
+  python3 grade.py results/*/MATH-500.jsonl --out results/summary.md
+"""
+import argparse
+import json
+import os
+import statistics
+
+
+def grade(gold, prediction):
+    from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse, verify
+
+    pred_cfg = (ExprExtractionConfig(), LatexExtractionConfig(boxed_match_priority=0))
+    gold_parsed = parse(gold, extraction_config=(LatexExtractionConfig(),), fallback_mode="first_match")
+    pred_parsed = parse(prediction, extraction_config=pred_cfg, fallback_mode="first_match")
+    correct = bool(gold_parsed) and bool(pred_parsed) and verify(gold_parsed, pred_parsed, float_rounding=5)
+    return correct, (str(pred_parsed[-1]) if pred_parsed else None), (str(gold_parsed[-1]) if gold_parsed else None)
+
+
+def summarize(name, recs):
+    n = len(recs)
+    tok = [r["output_tokens"] for r in recs]
+    lat = [r["latency_s"] for r in recs]
+    e = [r["energy_J"].get("total", 0) for r in recs]
+    net = [r["energy_net_J"].get("total", 0) for r in recs] if all(r.get("energy_net_J") for r in recs) else None
+    wall = max(r["t_end"] for r in recs) - min(r["t_start"] for r in recs)
+    dec = [r["timings"]["predicted_per_second"] for r in recs if r.get("timings")]
+    acc = 100 * sum(r["correct"] for r in recs) / n
+    return [name, str(n), f"{acc:.1f}", f"{100 * sum(r['finish_reason'] == 'length' for r in recs) / n:.1f}",
+            f"{sum(r.get('forced', False) for r in recs)}", f"{statistics.mean(tok):.0f}", f"{statistics.median(tok):.0f}",
+            f"{statistics.mean(lat):.1f}", f"{wall / 3600:.2f}", f"{statistics.median(dec):.1f}" if dec else "–",
+            f"{statistics.mean(e):.0f}", f"{statistics.mean(net):.0f}" if net else "–",
+            f"{1000 * sum(net if net else e) / sum(tok):.1f}", f"{sum(e) / sum(lat):.1f}",
+            f"{sum(net if net else e) / max(1, sum(r['correct'] for r in recs)):.0f}"]
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("files", nargs="+")
+    p.add_argument("--out", default=None, help="summary markdown")
+    args = p.parse_args()
+
+    rows = []
+    for path in args.files:
+        recs = [json.loads(line) for line in open(path)]
+        for r in recs:
+            r["correct"], r["extracted_answer"], r["gold"] = grade(r["gold_text"], r["output"])
+        with open(path + ".tmp", "w") as f:
+            for r in recs:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        os.replace(path + ".tmp", path)
+        rows.append(summarize(os.path.basename(os.path.dirname(path)), recs))
+
+    head = ["config", "n", "acc %", "trunc %", "forced", "mean tok", "median tok", "mean s/problem", "wall h",
+            "decode tok/s (median)", "J/problem", "net J/problem", "net mJ/token", "mean W (gross)", "net J/correct"]
+    md = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows]
+    text = "\n".join(["# Jetson MATH-500: accuracy, time and energy", "",
+                      "Energy = integral of tegrastats total power (VDD_IN, or the sum of rails without it) over each "
+                      "problem's start-end; net = minus idle power (measure_idle.py). Gross W = energy / busy time. "
+                      "mJ/token and J/correct use net energy when available.", ""] + md + [""])
+    print(text)
+    if args.out:
+        open(args.out, "w").write(text)
+
+
+if __name__ == "__main__":
+    main()

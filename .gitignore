@@ -38,3 +38,10 @@ venv/
 .cache/
 wandb/
 .env
+
+# Jetson runs: keep idle/*.json and results*/summary.md, drop raw outputs and logs
+jetson/logs/
+jetson/results*/**/*.jsonl
+jetson/results*/**/*.partial
+jetson/results*/**/*.log
+jetson/idle/*.log

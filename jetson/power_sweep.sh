@@ -1,0 +1,64 @@
+#!/bin/bash
+# Power-mode sweep: Q4_K_M with budget forcing at 8k (online, --parallel 1, N problems) in each nvpmodel mode of
+# $MODES (mode names as in /etc/nvpmodel.conf). Switching modes needs sudo and is done by hand; this script never
+# changes nvpmodel / jetson_clocks. Order:
+#   1. wait for results/queue.done (the main queue has finished);
+#   2. for each mode: wait until `nvpmodel -q` reports it, settle $SETTLE s, measure idle power in that mode
+#      (idle/<model>-<mode>.json), run eval_power.py as <model>-force8k-<mode>, check that the mode did not change,
+#      write results/sweep_<mode>.done (first line "ok" or "INVALID: ...");
+#   3. results/sweep.done. Then switch back to MAXN_SUPER by hand.
+# Waits are on files / nvpmodel -q, with a timeout. Resumable like queue_full.sh (finished steps are skipped).
+#   tmux new -d -s sweep ./power_sweep.sh          MODES="15W 25W" by default
+set -uo pipefail
+cd "$(dirname "$0")"
+N=${N:-100}; CTX=32768; B=8192
+MODES=${MODES:-15W 25W}
+WAIT_H=${WAIT_H:-36}          # max wait for the queue and for each mode switch
+SETTLE=${SETTLE:-60}
+S=$HOME/llama.cpp/build/bin/llama-server
+M=DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M
+mkdir -p logs results idle
+exec > >(tee -a logs/power_sweep.log) 2>&1
+log() { echo "=== $(date "+%F %T") $*"; }
+mode() { nvpmodel -q 2>/dev/null | sed -n 's/^NV Power Mode: //p'; }
+
+log "sweep start: MODES=$MODES N=$N budget=$B; current mode $(mode)"
+deadline=$(( $(date +%s) + WAIT_H * 3600 ))
+until [ -e results/queue.done ]; do
+  [ $(date +%s) -gt $deadline ] && { log "TIMEOUT waiting for results/queue.done"; exit 2; }
+  sleep 300
+done
+log "main queue done: $(head -1 results/queue.done)"
+
+for md in $MODES; do
+  [ -e results/sweep_$md.done ] && { log "skip $md (done)"; continue; }
+  c=$M-force8k-$md
+  log "waiting for power mode $md (now $(mode)); switch with: sudo nvpmodel -m <id of $md>"
+  deadline=$(( $(date +%s) + WAIT_H * 3600 ))
+  until [ "$(mode)" = "$md" ]; do
+    [ $(date +%s) -gt $deadline ] && { log "TIMEOUT waiting for mode $md"; exit 3; }
+    sleep 60
+  done
+  log "mode is $md; settle ${SETTLE}s"; sleep "$SETTLE"
+  nvpmodel -q > results/power_mode_$md.txt 2>&1
+  if [ ! -e idle/$M-$md.json ]; then
+    log "start idle_$M-$md"
+    python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX --out idle/$M-$md.json \
+      >> logs/idle_$M-$md.log 2>&1 || { log "FAILED idle $md (logs/idle_$M-$md.log)"; exit 4; }
+    log "done  idle_$M-$md"
+  fi
+  [ "$(mode)" = "$md" ] || { log "mode changed during idle ($(mode)); remove idle/$M-$md.json and rerun"; exit 5; }
+  log "start $c"
+  python3 eval_power.py --server $S --gguf models/$M.gguf --max_model_length $CTX --parallel 1 --config_name $c \
+    --max_samples $N --budget $B --idle idle/$M-$md.json >> logs/$c.log 2>&1
+  rc=$?
+  now=$(mode)
+  if [ $rc != 0 ]; then st="INVALID: eval_power exit $rc (logs/$c.log)"
+  elif [ "$now" != "$md" ]; then st="INVALID: mode changed during the run (now $now)"
+  else st=ok; fi
+  { echo "$st"; date "+%F %T"; nvpmodel -q; } > results/sweep_$md.done
+  log "done  $c: $st"
+  [ "$st" = ok ] || exit 6
+done
+echo "finished $(date "+%F %T")" > results/sweep.done
+log "sweep finished; switch back with: sudo nvpmodel -m 0   (MAXN_SUPER)"

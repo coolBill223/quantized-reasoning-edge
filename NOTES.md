@@ -1,5 +1,37 @@
 # Notes
 
+## 2026-11-11 — Jetson Orin NX: offline budget forcing validated on Q4_K_M force8k
+
+Jetson Orin NX 16 GB (reComputer Super), MAXN_SUPER, `--parallel 1`, MATH-500 idx 0–99, seed 42.
+`jetson/scripts/offline_force.py` estimates a `--budget B` run from the 32k run of the same model:
+- problems that finish within B tokens: the 32k record as it is;
+- longer problems: the first B tokens of the 32k run, with energy from the tegrastats integral of the 32k run up to
+  t_start + prompt_ms + decode time to B. The decode time comes from ms/token = a + b·pos, a least-squares fit over the run.
+  The forced part (re-prefill of prompt + B + force ids at the run's mean prefill speed, then k answer tokens) is
+  charged at the mean power of that window;
+- the forced answer and k come from the workstation: `scripts/generate_gguf.py --budget B --prefix_from <Jetson 32k run>` (RTX 5080).
+
+**Check against the online Q4_K_M force8k run** (`jetson/results_offline/…-Q4_K_M-force8k-compare.json`).
+The method was fixed before the online run finished: the smoke version, generalized to B and to unforced problems.
+- **First 8k tokens identical: 19/19** problems over 8k. The online text before the forced string is a prefix of
+  the 32k output and re-tokenizes to 8192 tokens; idx 64 gives 8191, a merge at the cut. The 81 shorter problems have
+  **outputs identical** to the 32k run: same seed, and the Jetson is deterministic.
+- **Total net energy: +0.20 %** (offline 132.2 kJ vs online 131.9 kJ), gross +0.01 %.
+- **Per problem, net: 100/100 within ±2 %.** Max 1.49 % (idx 71), mean |err| 0.23 %, only 2 problems over 1 %.
+  - Forced (19): +0.49 % ± 0.40, max +1.49 %, all ≥ −0.18 %.
+    The bias comes from the prefill term: the online forced part took 4.73 s (4.56–5.33), but the model gives about
+    7.4 s, because an 8.3k re-prefill runs well above the short-prompt prefill speed of 1133 tok/s.
+  - Unforced (81): −0.02 % ± 0.20, max |0.73 %|. This is run-to-run noise of identical generations.
+- Latency: mean −0.58 %, max |2.2 %|. k (answer tokens) equal in 16/19.
+- Accuracy 83.0 % both ways. The workstation's forced answers differ from the Jetson's in 5/19 (idx 22, 41, 43, 64, 94),
+  all wrong either way, so the answer tokens after the forced string are not device-identical.
+
+Consequence: Q3_K_M force8k and Q4_K_M / Q3_K_M force16k are offline (`jetson/results/<config>-offline/`). The online
+Q3_K_M force8k was stopped after 6/100. **16k is not validated**: the prefill overestimate grows with B, so expect
+roughly +0.5–1 % on forced problems there. BF16 32k / force8k run online.
+Q3_K_M 32k idx 63–99 ran with a Claude Code session open on the Jetson. It has no visible effect on power or decode
+speed (`jetson/results/NOTES.md`), but it is flagged, and so are the offline Q3_K_M estimates built on it.
+
 ## 2026-11-02 — Answer-convergence early stopping (offline), 7B GGUF, Jetson package
 
 **Convergence stopping** (`scripts/convergence.py`, `convergence_report.py`, `results/convergence.md`), offline

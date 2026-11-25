@@ -30,3 +30,32 @@ So the online runs of group 2 (Q3_K_M force8k) and group 3 (Q4_K_M, Q3_K_M force
 (Q3_K_M force8k after 6/100, kept in Jetson `results_aborted/`). They are replaced by `results/<config>-offline/`,
 estimated from the 32k runs. Those records have `offline: true`. Their t_start is the 32k run's, so `wall h` is not meaningful.
 Group 4 (BF16 32k, BF16 force8k) runs online as planned.
+
+## Power-mode sweep: Q4_K_M force8k at 10W / 15W / 25W / MAXN_SUPER
+
+`power_sweep.sh` (15W, 25W by hand) and `auto_sweep.sh` (25W takeover → 10W → MAXN_SUPER, unattended). Same procedure
+for every mode: switch with nvpmodel (reboot), settle 180 s, measure idle in that mode (llama-server loaded, 30 s + 120 s),
+then 100 problems online, `--parallel 1`. Each mode ran within one boot (`auto_sweep.starts` boot_id; no unplanned reboots).
+
+| mode | run | idle mW |
+|---|---|---|
+| 15W | 2026-11-12 17:53 – 11-13 01:09 | 6650 |
+| 25W | 2026-11-24 18:48 – 11-25 01:05 | 6698 |
+| 10W | 2026-11-25 01:15 – 09:00 | 5736 |
+| MAXN_SUPER | 2026-11-25 09:10 – 12:15 (`force8k-MAXN_SUPER`) | 6699 |
+
+- **Outputs depend on the GPU TPC mask, not only the seed.** `/etc/nvpmodel.conf` sets `TPC_PG_MASK` 240 for
+  MAXN_SUPER / 25W / 40W and 252 for 10W / 15W (two more TPCs power-gated). Same binary (llama.cpp built 2026-11-03),
+  seed 42, greedy: MAXN_SUPER = 25W (100/100 identical outputs) and 10W = 15W (100/100), but the two groups share 0/100
+  (idx 0 diverges at character 56). Correctness differs on 12 problems, forced on 13: acc 83 % vs 85 %, mean tokens 3907
+  vs 3704. Presumably the SM count changes CUDA kernel partitioning → different float rounding → different greedy path.
+  So within a group the comparison is pure power mode; across groups accuracy / tokens / J/correct also contain this
+  run-to-run text difference. Compare across groups per token (mJ/token) or on problems with matching lengths.
+- **New vs old MAXN_SUPER agree.** `force8k-MAXN_SUPER` (this procedure) vs `force8k` (2026-11-11, queue_full.sh:
+  no mode-switch settle, idle measured 2026-11-03, right after the Q3_K_M 32k run): outputs 100/100 identical,
+  total net energy −0.09 % (net J/correct 1588 vs 1589), gross −0.24 %, time −0.74 %, per-problem net |diff| median
+  0.12 %, max 0.75 %. The old number is reproducible despite the different conditions.
+- **Gross and net rank the modes oppositely.** Net J/correct: 10W 1227 < 15W 1289 ≈ 25W 1293 < MAXN_SUPER 1588.
+  Gross J/correct: MAXN_SUPER 2482 < 10W 3107 ≈ 25W 3120 < 15W 3337. Idle board power (5.7–6.7 W) is most of the
+  draw at low modes, and the low modes run 2–2.5× longer, so on a board that stays on, MAXN_SUPER finishing fast is
+  cheapest; low modes only win on the energy above idle.

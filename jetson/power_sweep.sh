@@ -6,7 +6,8 @@
 #   2. for each mode: wait until `nvpmodel -q` reports it, settle $SETTLE s, measure idle power in that mode
 #      (idle/<model>-<mode>.json), run eval_power.py as <model>-force8k-<mode>, check that the mode did not change,
 #      write results/sweep_<mode>.done (first line "ok" or "INVALID: ...");
-#   3. results/sweep.done. Then switch back to MAXN_SUPER by hand.
+#   3. results/sweep.done. Then switch back to MAXN_SUPER by hand; the script waits for it ($RESTORE) and writes
+#      results/power_mode_restored.txt. A mode run counts as ok only with N distinct idx in its MATH-500.jsonl.
 # Waits are on files / nvpmodel -q, with a timeout. Resumable like queue_full.sh (finished steps are skipped).
 #   tmux new -d -s sweep ./power_sweep.sh          MODES="15W 25W" by default
 set -uo pipefail
@@ -21,6 +22,8 @@ mkdir -p logs results idle
 exec > >(tee -a logs/power_sweep.log) 2>&1
 log() { echo "=== $(date "+%F %T") $*"; }
 mode() { nvpmodel -q 2>/dev/null | sed -n 's/^NV Power Mode: //p'; }
+# completed = distinct idx 0..N-1 in the final output file (not process / tmux state)
+nrec() { python3 -c 'import json,sys; print(len({json.loads(l)["idx"] for l in open(sys.argv[1]) if l.strip()} & set(range(int(sys.argv[2])))))' "$1" "$N" 2>/dev/null || echo 0; }
 
 log "sweep start: MODES=$MODES N=$N budget=$B; current mode $(mode)"
 deadline=$(( $(date +%s) + WAIT_H * 3600 ))
@@ -52,13 +55,24 @@ for md in $MODES; do
   python3 eval_power.py --server $S --gguf models/$M.gguf --max_model_length $CTX --parallel 1 --config_name $c \
     --max_samples $N --budget $B --idle idle/$M-$md.json >> logs/$c.log 2>&1
   rc=$?
-  now=$(mode)
+  now=$(mode); n=$(nrec results/$c/MATH-500.jsonl)
   if [ $rc != 0 ]; then st="INVALID: eval_power exit $rc (logs/$c.log)"
+  elif [ "$n" != "$N" ]; then st="INVALID: $n/$N records in results/$c/MATH-500.jsonl"
   elif [ "$now" != "$md" ]; then st="INVALID: mode changed during the run (now $now)"
   else st=ok; fi
-  { echo "$st"; date "+%F %T"; nvpmodel -q; } > results/sweep_$md.done
+  { echo "$st"; echo "records $n/$N"; date "+%F %T"; nvpmodel -q; } > results/sweep_$md.done
   log "done  $c: $st"
   [ "$st" = ok ] || exit 6
 done
 echo "finished $(date "+%F %T")" > results/sweep.done
 log "sweep finished; switch back with: sudo nvpmodel -m 0   (MAXN_SUPER)"
+# RESTORE (default MAXN_SUPER): wait until nvpmodel -q reports it, record it in results/power_mode_restored.txt
+if [ -n "${RESTORE:-MAXN_SUPER}" ] && [ ! -e results/power_mode_restored.txt ]; then
+  md=${RESTORE:-MAXN_SUPER}; deadline=$(( $(date +%s) + WAIT_H * 3600 ))
+  until [ "$(mode)" = "$md" ]; do
+    [ $(date +%s) -gt $deadline ] && { log "TIMEOUT waiting for mode $md"; exit 3; }
+    sleep 60
+  done
+  { date "+%F %T"; nvpmodel -q; } > results/power_mode_restored.txt
+  log "mode restored: $(mode)"
+fi

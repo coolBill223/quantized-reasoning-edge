@@ -31,12 +31,13 @@ def summarize(name, recs):
     wall = max(r["t_end"] for r in recs) - min(r["t_start"] for r in recs)
     dec = [r["timings"]["predicted_per_second"] for r in recs if r.get("timings")]
     acc = 100 * sum(r["correct"] for r in recs) / n
+    nc = max(1, sum(r["correct"] for r in recs))
     return [name, str(n), f"{acc:.1f}", f"{100 * sum(r['finish_reason'] == 'length' for r in recs) / n:.1f}",
             f"{sum(r.get('forced', False) for r in recs)}", f"{statistics.mean(tok):.0f}", f"{statistics.median(tok):.0f}",
             f"{statistics.mean(lat):.1f}", f"{wall / 3600:.2f}", f"{statistics.median(dec):.1f}" if dec else "–",
             f"{statistics.mean(e):.0f}", f"{statistics.mean(net):.0f}" if net else "–",
-            f"{1000 * sum(net if net else e) / sum(tok):.1f}", f"{sum(e) / sum(lat):.1f}",
-            f"{sum(net if net else e) / max(1, sum(r['correct'] for r in recs)):.0f}"]
+            f"{1000 * sum(e) / sum(tok):.1f}", f"{1000 * sum(net) / sum(tok):.1f}" if net else "–",
+            f"{sum(e) / sum(lat):.1f}", f"{sum(e) / nc:.0f}", f"{sum(net) / nc:.0f}" if net else "–"]
 
 
 def main():
@@ -57,12 +58,13 @@ def main():
         rows.append(summarize(os.path.basename(os.path.dirname(path)), recs))
 
     head = ["config", "n", "acc %", "trunc %", "forced", "mean tok", "median tok", "mean s/problem", "wall h",
-            "decode tok/s (median)", "J/problem", "net J/problem", "net mJ/token", "mean W (gross)", "net J/correct"]
+            "decode tok/s (median)", "J/problem", "net J/problem", "gross mJ/token", "net mJ/token", "mean W (gross)",
+            "gross J/correct", "net J/correct"]
     md = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows]
     text = "\n".join(["# Jetson MATH-500: accuracy, time and energy", "",
                       "Energy = integral of tegrastats total power (VDD_IN, or the sum of rails without it) over each "
-                      "problem's start-end; net = minus idle power (measure_idle.py). Gross W = energy / busy time. "
-                      "mJ/token and J/correct use net energy when available.", ""] + md + [""])
+                      "problem's start-end (gross); net = gross minus idle power (measure_idle.py) x busy time, – without an idle "
+                      "measurement. Mean W (gross) = gross energy / busy time.", ""] + md + [""])
     print(text)
     if args.out:
         open(args.out, "w").write(text)

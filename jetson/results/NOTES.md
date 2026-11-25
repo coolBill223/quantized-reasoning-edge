@@ -10,8 +10,8 @@ Device: Orin, NV Power Mode MAXN_SUPER (0), --parallel 1, N = 100 (MATH-500 idx 
 - Check: the medians for idx 0–62 vs 63–99 are gross 16.36 vs 16.30 W, net 9.67 vs 9.61 W, and decode 36.68 vs 36.32 ms/token.
   Q4_K_M 32k, which ran in one go without Claude Code, has the same split: 18.54 vs 18.48 W, net 11.86 vs 11.80 W.
   So there is no visible effect, but these problems are flagged.
-- `wall h` in summary.md for this run (184.7 h) spans the gap between the two parts. It is not the run time.
-  The run time is the sum of latency_s.
+- Wall clock for this run (184.7 h) spans the gap between the two parts, so summary.md shows the busy time
+  instead (sum of latency_s, 8.19 h, marked †).
 - The offline Q3_K_M force8k / force16k estimates are taken from this run's tegrastats. Their idx 63–99 inherit the same flag.
 
 ## Groups 2–3: budget forcing estimated offline (except Q4_K_M force8k)
@@ -28,7 +28,7 @@ Q4_K_M force8k ran online (group 2, 2026-11-11 10:55–14:02) and validated the 
 
 So the online runs of group 2 (Q3_K_M force8k) and group 3 (Q4_K_M, Q3_K_M force16k) were stopped 2026-11-11 14:13
 (Q3_K_M force8k after 6/100, kept in Jetson `results_aborted/`). They are replaced by `results/<config>-offline/`,
-estimated from the 32k runs. Those records have `offline: true`. Their t_start is the 32k run's, so `wall h` is not meaningful.
+estimated from the 32k runs. Those records have `offline: true`. Their t_start is the 32k run's, so summary.md shows `wall h` as –.
 Group 4 (BF16 32k, BF16 force8k) runs online as planned.
 
 ## Power-mode sweep: Q4_K_M force8k at 10W / 15W / 25W / MAXN_SUPER

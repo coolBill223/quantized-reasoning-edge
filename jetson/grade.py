@@ -28,13 +28,22 @@ def summarize(name, recs):
     lat = [r["latency_s"] for r in recs]
     e = [r["energy_J"].get("total", 0) for r in recs]
     net = [r["energy_net_J"].get("total", 0) for r in recs] if all(r.get("energy_net_J") for r in recs) else None
-    wall = max(r["t_end"] for r in recs) - min(r["t_start"] for r in recs)
+    # wall h: first start to last end; for a run resumed after a gap (> 10 min between problems) the busy time
+    # (sum of latency_s) with a dagger; offline estimates (t_start copied from the source run) get "–"
+    srt = sorted(recs, key=lambda r: r["t_start"])
+    gap = max([b["t_start"] - a["t_end"] for a, b in zip(srt, srt[1:])], default=0)
+    if any(r.get("offline") for r in recs):
+        wall_h = "–"
+    elif gap > 600:
+        wall_h = f"{sum(lat) / 3600:.2f}†"
+    else:
+        wall_h = f"{(srt[-1]['t_end'] - srt[0]['t_start']) / 3600:.2f}"
     dec = [r["timings"]["predicted_per_second"] for r in recs if r.get("timings")]
     acc = 100 * sum(r["correct"] for r in recs) / n
     nc = max(1, sum(r["correct"] for r in recs))
     return [name, str(n), f"{acc:.1f}", f"{100 * sum(r['finish_reason'] == 'length' for r in recs) / n:.1f}",
             f"{sum(r.get('forced', False) for r in recs)}", f"{statistics.mean(tok):.0f}", f"{statistics.median(tok):.0f}",
-            f"{statistics.mean(lat):.1f}", f"{wall / 3600:.2f}", f"{statistics.median(dec):.1f}" if dec else "–",
+            f"{statistics.mean(lat):.1f}", wall_h, f"{statistics.median(dec):.1f}" if dec else "–",
             f"{statistics.mean(e):.0f}", f"{statistics.mean(net):.0f}" if net else "–",
             f"{1000 * sum(e) / sum(tok):.1f}", f"{1000 * sum(net) / sum(tok):.1f}" if net else "–",
             f"{sum(e) / sum(lat):.1f}", f"{sum(e) / nc:.0f}", f"{sum(net) / nc:.0f}" if net else "–"]
@@ -64,7 +73,8 @@ def main():
     text = "\n".join(["# Jetson MATH-500: accuracy, time and energy", "",
                       "Energy = integral of tegrastats total power (VDD_IN, or the sum of rails without it) over each "
                       "problem's start-end (gross); net = gross minus idle power (measure_idle.py) x busy time, – without an idle "
-                      "measurement. Mean W (gross) = gross energy / busy time.", ""] + md + [""])
+                      "measurement. Mean W (gross) = gross energy / busy time. wall h: – for offline estimates; † = run resumed after "
+                      "a gap, busy time (sum of latency_s) instead of wall clock.", ""] + md + [""])
     print(text)
     if args.out:
         open(args.out, "w").write(text)

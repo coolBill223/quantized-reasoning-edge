@@ -17,7 +17,8 @@ MODES=${MODES:-15W 25W}
 WAIT_H=${WAIT_H:-36}          # max wait for the queue and for each mode switch
 SETTLE=${SETTLE:-60}
 S=$HOME/llama.cpp/build/bin/llama-server
-M=DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M
+M0=DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M
+M=${M:-$M0}                   # other GGUF in models/: M=DeepSeek-R1-Distill-Qwen-7B-Q4_K_M MODES=MAXN_SUPER ./power_sweep.sh
 mkdir -p logs results idle
 exec > >(tee -a logs/power_sweep.log) 2>&1
 log() { echo "=== $(date "+%F %T") $*"; }
@@ -25,7 +26,7 @@ mode() { nvpmodel -q 2>/dev/null | sed -n 's/^NV Power Mode: //p'; }
 # completed = distinct idx 0..N-1 in the final output file (not process / tmux state)
 nrec() { python3 -c 'import json,sys; print(len({json.loads(l)["idx"] for l in open(sys.argv[1]) if l.strip()} & set(range(int(sys.argv[2])))))' "$1" "$N" 2>/dev/null || echo 0; }
 
-log "sweep start: MODES=$MODES N=$N budget=$B; current mode $(mode)"
+log "sweep start: M=$M MODES=$MODES N=$N budget=$B SETTLE=$SETTLE; current mode $(mode)"
 deadline=$(( $(date +%s) + WAIT_H * 3600 ))
 until [ -e results/queue.done ]; do
   [ $(date +%s) -gt $deadline ] && { log "TIMEOUT waiting for results/queue.done"; exit 2; }
@@ -34,7 +35,8 @@ done
 log "main queue done: $(head -1 results/queue.done)"
 
 for md in $MODES; do
-  [ -e results/sweep_$md.done ] && { log "skip $md (done)"; continue; }
+  T=$md; [ "$M" = "$M0" ] || T=$M-$md   # done / power_mode file tag (default model keeps sweep_<mode>.done)
+  [ -e results/sweep_$T.done ] && { log "skip $T (done)"; continue; }
   c=$M-force8k-$md
   log "waiting for power mode $md (now $(mode)); switch with: sudo nvpmodel -m <id of $md>"
   deadline=$(( $(date +%s) + WAIT_H * 3600 ))
@@ -43,7 +45,7 @@ for md in $MODES; do
     sleep 60
   done
   log "mode is $md; settle ${SETTLE}s"; sleep "$SETTLE"
-  nvpmodel -q > results/power_mode_$md.txt 2>&1
+  nvpmodel -q > results/power_mode_$T.txt 2>&1
   if [ ! -e idle/$M-$md.json ]; then
     log "start idle_$M-$md"
     python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX --out idle/$M-$md.json \
@@ -60,7 +62,7 @@ for md in $MODES; do
   elif [ "$n" != "$N" ]; then st="INVALID: $n/$N records in results/$c/MATH-500.jsonl"
   elif [ "$now" != "$md" ]; then st="INVALID: mode changed during the run (now $now)"
   else st=ok; fi
-  { echo "$st"; echo "records $n/$N"; date "+%F %T"; nvpmodel -q; } > results/sweep_$md.done
+  { echo "$st"; echo "records $n/$N"; date "+%F %T"; nvpmodel -q; } > results/sweep_$T.done
   log "done  $c: $st"
   [ "$st" = ok ] || exit 6
 done

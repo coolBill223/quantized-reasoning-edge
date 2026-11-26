@@ -4,10 +4,14 @@ Grading is the workstation's (scripts/generate.py grade(): math_verify, LaTeX go
 Needs `pip install math-verify==0.9.0` (pulls latex2sympy2_extended, sympy, antlr4 runtime); run it on the
 Jetson or copy the results back. Fills correct / extracted_answer / gold in place, so scripts/analyze.py and
 the other workstation reports read the files unchanged, and writes a summary table (--out).
-  python3 grade.py results/*/MATH-500.jsonl --out results/summary.md
+  python3 grade.py results/*/MATH-500.jsonl --out results/summary.md \
+      --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER
+--compare A:B adds a paired accuracy comparison of configs A and B (same problems): problems only A / only B solves
+and the exact two-sided McNemar (binomial) p value, as in scripts/penalty_report.py.
 """
 import argparse
 import json
+import math
 import os
 import statistics
 
@@ -49,13 +53,31 @@ def summarize(name, recs):
             f"{sum(e) / sum(lat):.1f}", f"{sum(e) / nc:.0f}", f"{sum(net) / nc:.0f}" if net else "–"]
 
 
+def mcnemar_p(b, c):
+    n = b + c
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n) if n else 1.0
+
+
+def compare(name_a, name_b, by_name):
+    a = {r["idx"]: r["correct"] for r in by_name[name_a]}
+    b = {r["idx"]: r["correct"] for r in by_name[name_b]}
+    if set(a) != set(b):
+        raise SystemExit(f"--compare {name_a}:{name_b}: different problem sets")
+    only_a = sum(a[i] and not b[i] for i in a)
+    only_b = sum(b[i] and not a[i] for i in a)
+    both = sum(a[i] and b[i] for i in a)
+    d = 100 * (sum(a.values()) - sum(b.values())) / len(a)
+    return [name_a, name_b, str(len(a)), f"{d:+.1f}", str(only_a), str(only_b), str(both), f"{mcnemar_p(only_a, only_b):.4f}"]
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("files", nargs="+")
     p.add_argument("--out", default=None, help="summary markdown")
+    p.add_argument("--compare", action="append", default=[], metavar="A:B", help="paired McNemar of config A vs B")
     args = p.parse_args()
 
-    rows = []
+    rows, by_name = [], {}
     for path in args.files:
         recs = [json.loads(line) for line in open(path)]
         for r in recs:
@@ -64,7 +86,9 @@ def main():
             for r in recs:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         os.replace(path + ".tmp", path)
-        rows.append(summarize(os.path.basename(os.path.dirname(path)), recs))
+        name = os.path.basename(os.path.dirname(path))
+        by_name[name] = recs
+        rows.append(summarize(name, recs))
 
     head = ["config", "n", "acc %", "trunc %", "forced", "mean tok", "median tok", "mean s/problem", "wall h",
             "decode tok/s (median)", "J/problem", "net J/problem", "gross mJ/token", "net mJ/token", "mean W (gross)",
@@ -75,6 +99,13 @@ def main():
                       "problem's start-end (gross); net = gross minus idle power (measure_idle.py) x busy time, – without an idle "
                       "measurement. Mean W (gross) = gross energy / busy time. wall h: – for offline estimates; † = run resumed after "
                       "a gap, busy time (sum of latency_s) instead of wall clock.", ""] + md + [""])
+    if args.compare:
+        ch = ["A", "B", "n", "Δ acc pp (A−B)", "only A correct", "only B correct", "both correct", "McNemar p (exact)"]
+        cm = [compare(*c.split(":"), by_name) for c in args.compare]
+        text += "\n".join(["## Paired comparisons", "",
+                            "Same problems (idx). McNemar exact two-sided binomial test on the discordant pairs.", "",
+                            "| " + " | ".join(ch) + " |", "|" + "---|" * len(ch)] +
+                           ["| " + " | ".join(r) + " |" for r in cm] + [""])
     print(text)
     if args.out:
         open(args.out, "w").write(text)

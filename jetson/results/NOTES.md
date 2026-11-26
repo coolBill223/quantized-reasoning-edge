@@ -59,3 +59,25 @@ then 100 problems online, `--parallel 1`. Each mode ran within one boot (`auto_s
   Gross J/correct: MAXN_SUPER 2482 < 10W 3107 ≈ 25W 3120 < 15W 3337. Idle board power (5.7–6.7 W) is most of the
   draw at low modes, and the low modes run 2–2.5× longer, so on a board that stays on, MAXN_SUPER finishing fast is
   cheapest; low modes only win on the energy above idle.
+
+## 7B Q4_K_M force8k: first attempt OOM, rerun with `--cache-ram 0`
+
+- First attempt 2026-11-25 18:26–21:31 (MAXN_SUPER, 32k ctx): killed after 37/100 problems. The kernel OOM killer
+  killed llama-server (anon RSS 7.7 GB + 6.8 GB swap; swap 7.8/7.8 GB full). tegrastats RAM rose steadily
+  8.4 → 15.5 GB over the run. Results deleted, not resumed; logs kept on the Jetson in `logs/aborted_7b_oom/`.
+- Cause: llama-server's host-memory prompt cache (`--cache-ram`, default 8192 MiB in this build). After every request
+  the slot's KV state is copied into it. A/B on idx 0–2 (7B): default → llama-server RSS +121 MB after problem 1, +175 MB
+  after problem 2 (≈ its ~3070 tokens × 56 KiB KV); `--cache-ram 0` → RSS 6836 → 6843 MB, flat. Outputs identical 3/3,
+  latency and energy within 0.4 %. With 7B weights + 32k KV (~8.4 GB used at start), the 8 GiB cache cannot fit in 16 GB.
+- Fix, llama-server arguments only: `common.py --cache_ram N` passes `--cache-ram N`; `power_sweep.sh` passes it to
+  both measure_idle.py and eval_power.py when `CACHE_RAM` is set. The 7B rerun uses `CACHE_RAM=0`. Context stays 32k
+  (8k would not fit 8192 + prompt + forced string + answer tokens; 32k KV is 1.75 GiB and matches the 1.5B runs).
+- **1.5B runs are unchanged and unaffected.** They were all started without `--cache_ram` (the option did not exist;
+  its default is still "not passed"), so they ran with the server default 8192 MiB, and future 1.5B runs do too unless
+  `CACHE_RAM` is set. The cache only stores; it never served anything: eval_power sends `"cache_prompt": false`, and
+  every problem is a different prompt, so `timings.cache_n` is 0 and `prompt_n == prompt_tokens` in all 900 records of
+  the 9 online 1.5B runs. Its cost there was RAM (Q4_K_M MAXN_SUPER: 3.75 → 12.1 GB during the run, i.e. the 8 GiB cap)
+  plus a KV copy per request, which the 7B A/B puts at noise level (≤ 0.4 %). Peak swap: 0 for the four force8k
+  power-mode runs, 5 MB for the old Q4_K_M force8k, 164 / 248 MB for Q3_K_M / Q4_K_M 32k, 784 MB for BF16 force8k and
+  2786 MB for BF16 32k (BF16 weights are 3.3 GiB). No visible effect even there: decode ms/token residual (vs context
+  length) first vs second half of each run within 0.03 ms of ~55.8 ms (BF16), gross W 20.15 both halves.

@@ -17,6 +17,7 @@ MODES=${MODES:-15W 25W}
 WAIT_H=${WAIT_H:-36}          # max wait for the queue and for each mode switch
 SETTLE=${SETTLE:-60}
 S=$HOME/llama.cpp/build/bin/llama-server
+SX=${CACHE_RAM:+--cache_ram $CACHE_RAM}   # CACHE_RAM=0: no host prompt cache (needed for 7B on 16 GB)
 M0=DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M
 M=${M:-$M0}                   # other GGUF in models/: M=DeepSeek-R1-Distill-Qwen-7B-Q4_K_M MODES=MAXN_SUPER ./power_sweep.sh
 mkdir -p logs results idle
@@ -26,7 +27,7 @@ mode() { nvpmodel -q 2>/dev/null | sed -n 's/^NV Power Mode: //p'; }
 # completed = distinct idx 0..N-1 in the final output file (not process / tmux state)
 nrec() { python3 -c 'import json,sys; print(len({json.loads(l)["idx"] for l in open(sys.argv[1]) if l.strip()} & set(range(int(sys.argv[2])))))' "$1" "$N" 2>/dev/null || echo 0; }
 
-log "sweep start: M=$M MODES=$MODES N=$N budget=$B SETTLE=$SETTLE; current mode $(mode)"
+log "sweep start: M=$M ${CACHE_RAM:+CACHE_RAM=$CACHE_RAM }MODES=$MODES N=$N budget=$B SETTLE=$SETTLE; current mode $(mode)"
 deadline=$(( $(date +%s) + WAIT_H * 3600 ))
 until [ -e results/queue.done ]; do
   [ $(date +%s) -gt $deadline ] && { log "TIMEOUT waiting for results/queue.done"; exit 2; }
@@ -48,13 +49,13 @@ for md in $MODES; do
   nvpmodel -q > results/power_mode_$T.txt 2>&1
   if [ ! -e idle/$M-$md.json ]; then
     log "start idle_$M-$md"
-    python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX --out idle/$M-$md.json \
+    python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX $SX --out idle/$M-$md.json \
       >> logs/idle_$M-$md.log 2>&1 || { log "FAILED idle $md (logs/idle_$M-$md.log)"; exit 4; }
     log "done  idle_$M-$md"
   fi
   [ "$(mode)" = "$md" ] || { log "mode changed during idle ($(mode)); remove idle/$M-$md.json and rerun"; exit 5; }
   log "start $c"
-  python3 eval_power.py --server $S --gguf models/$M.gguf --max_model_length $CTX --parallel 1 --config_name $c \
+  python3 eval_power.py --server $S --gguf models/$M.gguf --max_model_length $CTX $SX --parallel 1 --config_name $c \
     --max_samples $N --budget $B --idle idle/$M-$md.json >> logs/$c.log 2>&1
   rc=$?
   now=$(mode); n=$(nrec results/$c/MATH-500.jsonl)

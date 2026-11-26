@@ -18,6 +18,9 @@ def add_server_args(p):
     p.add_argument("--ngl", type=int, default=999, help="layers on the GPU (all)")
     p.add_argument("--tegrastats", default="tegrastats", help="command (fake_tegrastats.py to dry-run elsewhere)")
     p.add_argument("--interval_ms", type=int, default=100, help="tegrastats sampling interval")
+    p.add_argument("--cache_ram", type=int, default=None,
+                   help="llama-server --cache-ram MiB (host prompt cache, default 8192 if not given; 0 = off). "
+                        "The 7B run needs 0: weights + KV + 8 GiB of cached prompts exceed 16 GB -> OOM")
 
 
 def post(port, path, body, timeout=6 * 3600):
@@ -34,6 +37,8 @@ def start_server(args, log_path):
            "-c", str(args.max_model_length * args.parallel), "-np", str(args.parallel),
            "--no-kv-unified", "--no-context-shift", "--cache-type-k", "f16", "--cache-type-v", "f16",
            "--no-webui", "--metrics"]
+    if getattr(args, "cache_ram", None) is not None:
+        cmd += ["--cache-ram", str(args.cache_ram)]
     print(" ".join(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
     for _ in range(900):

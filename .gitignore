@@ -46,3 +46,11 @@ jetson/results*/**/*.partial
 jetson/results*/**/*.log
 jetson/idle/*.log
 !jetson/data/
+# Jetson run-state markers (sweep / queue / auto_sweep bookkeeping) and smoke-test outputs
+jetson/results/*.done
+jetson/results/power_mode_*.txt
+jetson/results/power_mode.txt
+jetson/results/auto_sweep.*
+jetson/results/host_group*.graded
+jetson/idle_smoke/
+jetson/results_smoke/

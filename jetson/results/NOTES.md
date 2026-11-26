@@ -81,3 +81,8 @@ then 100 problems online, `--parallel 1`. Each mode ran within one boot (`auto_s
   power-mode runs, 5 MB for the old Q4_K_M force8k, 164 / 248 MB for Q3_K_M / Q4_K_M 32k, 784 MB for BF16 force8k and
   2786 MB for BF16 32k (BF16 weights are 3.3 GiB). No visible effect even there: decode ms/token residual (vs context
   length) first vs second half of each run within 0.03 ms of ~55.8 ms (BF16), gross W 20.15 both halves.
+- Rerun 2026-11-26 (fresh boot 09:32, MAXN_SUPER, SETTLE 180, idle 6.75 W measured with the 7B server loaded at
+  `--cache-ram 0`): inference 09:39–16:55, 100/100 records, `cache_n` 0 throughout. llama-server RSS 6842 → 6897 MB
+  over the whole run (sampled every 10 min), swap 0. Result: 91 % (vs 83 % for 1.5B Q4_K_M force8k MAXN_SUPER; 10
+  problems only 7B solves, 2 only 1.5B), 12.8 tok/s, 261 s/problem, 24.1 W gross, 4971 net / 6910 gross J/correct —
+  3.1× / 2.8× the 1.5B at the same mode. Its idle (6.75 W) is within 0.05 W of the 1.5B MAXN_SUPER idle (6.70 W).

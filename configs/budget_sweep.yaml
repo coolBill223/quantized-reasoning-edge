@@ -1,0 +1,70 @@
+# Budget-forcing sweep on vLLM (RTX 5080), MATH-500 all 500, seed 42, for the accuracy vs Jetson-energy Pareto curve.
+# generate.py --budget B --prefix_from results/full/seed42/<base>: first B tokens of the finished vLLM 32k run, then
+# "\n</think>\n\nThe final answer is \boxed{" and at most 64 more tokens (same method as configs/forcing.yaml on GGUF).
+# The 32k runs themselves (results/full/seed42/<base>) are the no-forcing control. Report: scripts/budget_sweep_report.py.
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B   # tokenizer / chat template
+datasets:
+  MATH-500: 500
+seeds: [42]
+out_dir: results/budget_sweep
+configs:
+  bf16+force2k:
+    model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+    budget: 2048
+    prefix_from: results/full/seed42/bf16
+  bf16+force4k:
+    model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+    budget: 4096
+    prefix_from: results/full/seed42/bf16
+  bf16+force6k:
+    model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+    budget: 6144
+    prefix_from: results/full/seed42/bf16
+  bf16+force8k:
+    model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+    budget: 8192
+    prefix_from: results/full/seed42/bf16
+  bf16+force16k:
+    model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B
+    budget: 16384
+    prefix_from: results/full/seed42/bf16
+  gptq-w4g128+force2k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+    budget: 2048
+    prefix_from: results/full/seed42/gptq-w4g128
+  gptq-w4g128+force4k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+    budget: 4096
+    prefix_from: results/full/seed42/gptq-w4g128
+  gptq-w4g128+force6k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+    budget: 6144
+    prefix_from: results/full/seed42/gptq-w4g128
+  gptq-w4g128+force8k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+    budget: 8192
+    prefix_from: results/full/seed42/gptq-w4g128
+  gptq-w4g128+force16k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w4g128-tp1
+    budget: 16384
+    prefix_from: results/full/seed42/gptq-w4g128
+  gptq-w3g128+force2k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1
+    budget: 2048
+    prefix_from: results/full/seed42/gptq-w3g128
+  gptq-w3g128+force4k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1
+    budget: 4096
+    prefix_from: results/full/seed42/gptq-w3g128
+  gptq-w3g128+force6k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1
+    budget: 6144
+    prefix_from: results/full/seed42/gptq-w3g128
+  gptq-w3g128+force8k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1
+    budget: 8192
+    prefix_from: results/full/seed42/gptq-w3g128
+  gptq-w3g128+force16k:
+    model: outputs/modelzoo/gptq/DeepSeek-R1-Distill-Qwen-1.5B-gptq-w3g128-tp1
+    budget: 16384
+    prefix_from: results/full/seed42/gptq-w3g128

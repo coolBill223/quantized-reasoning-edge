@@ -1,5 +1,45 @@
 # Notes
 
+## 2026-11-27 — Budget-forcing sweep on vLLM (5080) with estimated Jetson energy; paper analysis and figures
+
+**Sweep** (`configs/budget_sweep.yaml`, `results/budget_sweep.md`, `analysis/fig/fig_pareto.*`). BF16, GPTQ-W4,
+GPTQ-W3 × B = 2k/4k/6k/8k/16k, MATH-500 500, seed 42, same forcing as the GGUF runs: the first B tokens of the vLLM
+32k run (`results/full/seed42/<base>`, reused as the no-forcing control) + `\n</think>\n\nThe final answer is \boxed{`
++ ≤ 64 tokens up to the closing brace. `scripts/generate.py` gained `--budget/--prefix_from/--answer_tokens`
+(mirrors generate_gguf.py; unforced problems are copied from the base run and regraded, only forced continuations go
+to the GPU). No vLLM forcing existed before, so all 15 combinations ran (2026-11-27 08:48–09:04, 16 min); the GGUF
+forcing accuracies (results/forcing.md) are listed beside them as a cross-check only. Smoke check on 20 problems
+first: 14/14 forced continuations closed `\boxed{}`, the 6 unforced records identical to the base run.
+2483 of the 2485 forced continuations closed the box (bf16 16k 42/43, gptq-w3 6k 155/156).
+
+| B | BF16 acc / est. net J/correct | GPTQ-W4 (Q4_K_M) | GPTQ-W3 (Q3_K_M) |
+|---|---|---|---|
+| 2k | 71.8 / 1988 | 71.0 / 875 | 71.2 / 928 |
+| 4k | 80.2 / 2684 | 79.4 / 1211 | 74.8 / 1406 |
+| 6k | 83.2 / 3146 | 83.0 / 1416 | 76.0 / 1737 |
+| 8k | 83.6 / 3539 | 84.0 / 1596 | 77.8 / 1977 |
+| 16k | 85.2 / 4443 | 83.8 / 2102 | 75.8 / 2905 |
+| 32k (none) | 84.8 / 5384 | 84.0 / 2685 | 73.6 / 4468 |
+
+- W4 at 8k keeps the 32k accuracy at −41 % estimated net energy; W3 gains 4 pp from forcing at 8k; 2k is too short
+  for every precision. Single seed: the 95 % CIs of neighbouring budgets overlap (± ~3.5 pp).
+- **Energy is an estimate** (`analysis/energy_model.py`): per-token gross energy and time per 1024-token position bin
+  from the Jetson MAXN_SUPER 32k runs of BF16 / Q4_K_M / Q3_K_M (cost rises with position, Q4_K_M 506 → 721 mJ/token
+  from bin 0 to bin 31), plus the forced answer's re-prefill as in offline_force.py. Validated on the Jetson's own runs:
+  totals within 0.03 % (32k, in-sample) and +0.2–0.3 % (online BF16 / Q4_K_M force8k, out of sample), per problem
+  ≤ 3.1 %. The unquantified error is the mapping itself: vLLM GPTQ token counts priced at llama.cpp GGUF per-token cost.
+
+**Analysis for the paper** (`analysis/`, read-only on results; separate venv `.venv-analysis` with matplotlib so the
+vLLM `.venv` stays untouched while runs use it):
+- `main_table.md` (`bootstrap.py`): every Jetson run with bootstrap 95 % CIs (10 000 resamples over the 100 problems)
+  on accuracy and net / gross J/correct, and 16 paired comparisons (McNemar + paired-bootstrap CI / p). The CIs cover
+  problem sampling only; the MAXN_SUPER repeat (−0.1 % net) bounds run-to-run noise.
+- `figures.md`: captions for fig_power_modes, fig_power_models, fig_energy_tokens (+ `energy_tokens.md`: energy ∝
+  tokens, R² ≥ 0.997, marginal cost +17–39 % from 2k to 30k tokens), fig_truncation (+ `truncation.md`: on problems
+  both finished, the gap to BF16 shrinks from −10.6 to −6.2 pp for GPTQ-W3 and −40.4 to −17.9 pp for AWQ-W3) and
+  fig_pareto. Style: IEEE (3.5 in / 7.16 in, 8 pt serif), fixed colours per entity, PDF + PNG.
+- Still to add after C2 (7B force8k at 25W): its rows in main_table.md.
+
 ## 2026-11-11 — Jetson Orin NX: offline budget forcing validated on Q4_K_M force8k
 
 Jetson Orin NX 16 GB (reComputer Super), MAXN_SUPER, `--parallel 1`, MATH-500 idx 0–99, seed 42.

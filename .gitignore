@@ -55,3 +55,4 @@ jetson/results/host_group*.graded
 jetson/idle_smoke/
 jetson/results_smoke/
 jetson/results/auto_7b25.*
+.venv-analysis/

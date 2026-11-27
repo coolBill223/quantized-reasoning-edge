@@ -10,9 +10,13 @@
 #      results/power_mode_restored.txt. A mode run counts as ok only with N distinct idx in its MATH-500.jsonl.
 # Waits are on files / nvpmodel -q, with a timeout. Resumable like queue_full.sh (finished steps are skipped).
 #   tmux new -d -s sweep ./power_sweep.sh          MODES="15W 25W" by default
+# B=<tokens> (default 8192) sets the budget, B=0 runs without forcing: config <model>-32k-<mode>, done file
+# sweep_<model>-32k-<mode>.done, idle measured fresh into idle/<model>-32k-<mode>.json (force8k keeps its old names).
 set -uo pipefail
 cd "$(dirname "$0")"
-N=${N:-100}; CTX=32768; B=8192
+N=${N:-100}; CTX=32768
+B=${B:-8192}                  # budget forcing at B tokens; B=0: no forcing (plain 32k run)
+[ "$B" = 0 ] && FT=32k || FT=force$((B / 1024))k
 MODES=${MODES:-15W 25W}
 WAIT_H=${WAIT_H:-36}          # max wait for the queue and for each mode switch
 SETTLE=${SETTLE:-60}
@@ -37,8 +41,10 @@ log "main queue done: $(head -1 results/queue.done)"
 
 for md in $MODES; do
   T=$md; [ "$M" = "$M0" ] || T=$M-$md   # done / power_mode file tag (default model keeps sweep_<mode>.done)
+  I=idle/$M-$md.json
+  [ "$B" = 8192 ] || { T=$M-$FT-$md; I=idle/$M-$FT-$md.json; }
   [ -e results/sweep_$T.done ] && { log "skip $T (done)"; continue; }
-  c=$M-force8k-$md
+  c=$M-$FT-$md
   log "waiting for power mode $md (now $(mode)); switch with: sudo nvpmodel -m <id of $md>"
   deadline=$(( $(date +%s) + WAIT_H * 3600 ))
   until [ "$(mode)" = "$md" ]; do
@@ -47,16 +53,16 @@ for md in $MODES; do
   done
   log "mode is $md; settle ${SETTLE}s"; sleep "$SETTLE"
   nvpmodel -q > results/power_mode_$T.txt 2>&1
-  if [ ! -e idle/$M-$md.json ]; then
-    log "start idle_$M-$md"
-    python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX $SX --out idle/$M-$md.json \
-      >> logs/idle_$M-$md.log 2>&1 || { log "FAILED idle $md (logs/idle_$M-$md.log)"; exit 4; }
-    log "done  idle_$M-$md"
+  if [ ! -e $I ]; then
+    log "start idle $I"
+    python3 measure_idle.py --server $S --gguf models/$M.gguf --max_model_length $CTX $SX --out $I \
+      >> logs/idle_$(basename $I .json).log 2>&1 || { log "FAILED idle $md ($I)"; exit 4; }
+    log "done  idle $I"
   fi
-  [ "$(mode)" = "$md" ] || { log "mode changed during idle ($(mode)); remove idle/$M-$md.json and rerun"; exit 5; }
+  [ "$(mode)" = "$md" ] || { log "mode changed during idle ($(mode)); remove $I and rerun"; exit 5; }
   log "start $c"
   python3 eval_power.py --server $S --gguf models/$M.gguf --max_model_length $CTX $SX --parallel 1 --config_name $c \
-    --max_samples $N --budget $B --idle idle/$M-$md.json >> logs/$c.log 2>&1
+    --max_samples $N --budget $B --idle $I >> logs/$c.log 2>&1
   rc=$?
   now=$(mode); n=$(nrec results/$c/MATH-500.jsonl)
   if [ $rc != 0 ]; then st="INVALID: eval_power exit $rc (logs/$c.log)"

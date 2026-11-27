@@ -5,7 +5,9 @@ Needs `pip install math-verify==0.9.0` (pulls latex2sympy2_extended, sympy, antl
 Jetson or copy the results back. Fills correct / extracted_answer / gold in place, so scripts/analyze.py and
 the other workstation reports read the files unchanged, and writes a summary table (--out).
   python3 grade.py results/*/MATH-500.jsonl --out results/summary.md \
-      --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER
+      --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER \
+      --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-32k-MAXN_SUPER \
+      --compare DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-32k
 --compare A:B adds a paired accuracy comparison of configs A and B (same problems): problems only A / only B solves
 and the exact two-sided McNemar (binomial) p value, as in scripts/penalty_report.py.
 """
@@ -102,7 +104,7 @@ def main():
     if args.compare:
         ch = ["A", "B", "n", "Δ acc pp (A−B)", "only A correct", "only B correct", "both correct", "McNemar p (exact)"]
         cm = [compare(*c.split(":"), by_name) for c in args.compare]
-        text += "\n".join(["## Paired comparisons", "",
+        text += "\n".join(["", "## Paired comparisons", "",
                             "Same problems (idx). McNemar exact two-sided binomial test on the discordant pairs.", "",
                             "| " + " | ".join(ch) + " |", "|" + "---|" * len(ch)] +
                            ["| " + " | ".join(r) + " |" for r in cm] + [""])

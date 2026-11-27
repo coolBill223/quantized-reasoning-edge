@@ -86,3 +86,19 @@ then 100 problems online, `--parallel 1`. Each mode ran within one boot (`auto_s
   over the whole run (sampled every 10 min), swap 0. Result: 91 % (vs 83 % for 1.5B Q4_K_M force8k MAXN_SUPER; 10
   problems only 7B solves, 2 only 1.5B, exact McNemar p = 0.039), 12.8 tok/s, 261 s/problem, 24.1 W gross, 4971 net / 6910 gross J/correct —
   3.1× / 2.8× the 1.5B at the same mode. Its idle (6.75 W) is within 0.05 W of the 1.5B MAXN_SUPER idle (6.70 W).
+
+## 7B Q4_K_M 32k (no forcing) vs force8k, MAXN_SUPER (C1)
+
+- Run 2026-11-26 18:11 – 2026-11-27 04:52, same boot as the force8k rerun (boot_id e1506a4c…), same server arguments
+  (`--cache-ram 0`, ctx 32k, `--parallel 1`), `B=0 M=…7B-Q4_K_M CACHE_RAM=0 MODES=MAXN_SUPER SETTLE=180
+  ./power_sweep.sh`. `power_sweep.sh` gained `B` (default 8192, old names unchanged; `B=0` → config `<model>-32k-<mode>`,
+  idle measured fresh into `idle/<model>-32k-<mode>.json`): 6.72 W, vs 6.75 W before the force8k run. llama-server RSS
+  6842 → 6901 MB over the run (every 30 min), swap 0.
+- Pairing is exact: the 87 problems that finished within 8192 tokens have identical outputs in both runs, and for all
+  13 forced problems the text before the forced string is a prefix of the 32k output.
+- Result: 32k 92 % (3 truncated at 32k), force8k 91 %; McNemar on the 13 forced problems: forcing rescues 1 (idx 21,
+  truncated at 32k), loses 2 (idx 17, 82), p = 1.0. Energy: net 7188 → 4971 J/correct (−31 %), gross 9973 → 6910
+  (−31 %); mean tokens 4695 → 3293, wall 10.6 → 7.3 h. The 13 forced problems are 54 % of the 32k run's net energy.
+- Same comparison for 1.5B Q4_K_M (old 32k vs old force8k, both MAXN_SUPER): 85 → 83 %, rescued 2 / lost 4
+  (p = 0.69), 19 forced, net energy −41 %. So forcing at 8k is as effective for 7B: no significant accuracy change and
+  about a third of the energy saved; the saving is smaller than for 1.5B because 7B overruns 8k less often (13 vs 19).

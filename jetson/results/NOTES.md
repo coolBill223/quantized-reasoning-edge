@@ -102,3 +102,20 @@ then 100 problems online, `--parallel 1`. Each mode ran within one boot (`auto_s
 - Same comparison for 1.5B Q4_K_M (old 32k vs old force8k, both MAXN_SUPER): 85 → 83 %, rescued 2 / lost 4
   (p = 0.69), 19 forced, net energy −41 %. So forcing at 8k is as effective for 7B: no significant accuracy change and
   about a third of the energy saved; the saving is smaller than for 1.5B because 7B overruns 8k less often (13 vs 19).
+
+## 7B Q4_K_M force8k at 25W vs MAXN_SUPER (C2)
+
+- Unattended (`auto_7b25.sh`, @reboot cron): after C1 was ok it ran `nvpmodel -m 3` at 2026-11-27 04:53. **No reboot
+  happened**: MAXN_SUPER and 25W have the same TPC_PG_MASK (240), so the switch was applied live and boot_id stayed
+  e1506a4c… — the same boot as the 7B force8k MAXN_SUPER rerun and C1. The 25W clocks and idle were checked before
+  continuing (approved). Idle measured fresh in 25W: 6.69 W (std 0.01 W), vs 6.75 W for 7B MAXN_SUPER.
+  Run 05:03:37 – 21:11:55 (16.1 h), `M=…7B-Q4_K_M CACHE_RAM=0 MODES=25W SETTLE=180 ./power_sweep.sh` (unchanged
+  script), then `nvpmodel -m 0` (again live, no reboot), auto_7b25.done 21:17:38, @reboot line removed. llama-server
+  RSS 6878–6896 MB over the run (every 30 min), swap 0.
+- Outputs identical to 7B force8k MAXN_SUPER on all 100 problems (text, token counts, forced flag, finish reason,
+  grading): 91 % in both, McNemar 0 / 0, p = 1.
+- Energy, 25W vs MAXN_SUPER: s/problem 580.9 vs 261.4 (×2.22; 1.5B: ×2.04); mean gross power 13.5 vs 24.1 W;
+  gross J/correct 8588 vs 6910 (+24.3 %), net 4319 vs 4971 (−13.1 %); gross mJ/token 2373 vs 1909, net 1193 vs 1374.
+  Same pattern as 1.5B (gross +25.7 %, net −18.5 %): 25W is cheaper above idle but slower, so it loses once idle
+  power counts (idle is 50 % of gross energy at 25W vs 28 % at MAXN_SUPER). The net saving is smaller for 7B
+  because the slowdown is larger.

@@ -7,7 +7,8 @@ the other workstation reports read the files unchanged, and writes a summary tab
   python3 grade.py results/*/MATH-500.jsonl --out results/summary.md \
       --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER \
       --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER:DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-32k-MAXN_SUPER \
-      --compare DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-32k
+      --compare DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k:DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-32k \
+      --compare DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-25W:DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER
 --compare A:B adds a paired accuracy comparison of configs A and B (same problems): problems only A / only B solves
 and the exact two-sided McNemar (binomial) p value, as in scripts/penalty_report.py.
 """

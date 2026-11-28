@@ -1,5 +1,42 @@
 # Notes
 
+## Final results index (for the report)
+
+All numbers come from the files below; scripts in parentheses regenerate them. Jetson = Orin NX 16 GB, llama.cpp
+GGUF, MATH-500 idx 0–99, seed 42; 5080 = RTX 5080 workstation, vLLM unless "GGUF".
+
+**Tables**
+
+| what | file |
+|---|---|
+| Jetson main table: acc, net/gross J/correct with bootstrap 95 % CIs; 17 paired comparisons | `analysis/main_table.md` (`analysis/bootstrap.py`) |
+| Jetson raw summary: tokens, s/problem, wall h, W, mJ/token per run; McNemar pairs | `jetson/results/summary.md` (`jetson/grade.py`) |
+| Jetson run notes: offline forcing validation, power-mode sweep, 7B, C1, C2 | `jetson/results/NOTES.md` |
+| Budget-forcing sweep (5080, 500 problems) with estimated Jetson energy; model validation and error sources | `results/budget_sweep.md` (`analysis/budget_sweep.py`) |
+| Full reproduction, 5080 vLLM: BF16 / AWQ / GPTQ W4/W3, MATH-500 500 + GSM8K 100, 3 seeds | `results/full.md`, `results/full.csv`, `results/full_per_seed.csv` |
+| GGUF bridge (5080 llama.cpp vs vLLM): BF16 / Q8_0 / Q4_K_M / Q3_K_M | `results/gguf.md` |
+| Budget forcing vs truncation, GGUF, 3 seeds | `results/forcing_seeds.md` (per seed: `results/forcing.md`, `forcing_seed43.md`, `forcing_seed44.md`) |
+| 7B vs 1.5B, GGUF, 5080 | `results/7b.md` |
+| Energy vs tokens: slopes, R², marginal cost by length | `analysis/energy_tokens.md` (`analysis/fig_energy_tokens.py`) |
+| Truncation: gap to BF16 on all vs both-finished problems | `analysis/truncation.md` (`analysis/fig_truncation.py`) |
+| Negative / side results: logit penalty, forcing on top of the penalty runs, answer-convergence stopping | `results/penalty_seeds.md`, `results/forcing_nospace_seed4{2,3,4}.md`, `results/convergence.md` |
+| Offline token-cap simulation (truncation, no forcing) | `results/budget.md`, `results/gguf_budget.md` |
+
+**Figures** (`analysis/fig/`, PDF + PNG each; captions in `analysis/figures.md`)
+
+| figure | file | script |
+|---|---|---|
+| Power over one problem in four power modes (1.5B Q4_K_M force8k, idx 11) | `analysis/fig/fig_power_modes.{pdf,png}` | `analysis/fig_power.py` |
+| 1.5B vs 7B power on the same problem (idx 78) | `analysis/fig/fig_power_models.{pdf,png}` | `analysis/fig_power.py` |
+| Net energy vs generated tokens, Jetson 32k runs | `analysis/fig/fig_energy_tokens.{pdf,png}` | `analysis/fig_energy_tokens.py` |
+| Truncation rate and accuracy gap (5080 reproduction) | `analysis/fig/fig_truncation.{pdf,png}` | `analysis/fig_truncation.py` |
+| Accuracy vs estimated Jetson energy under budget forcing (Pareto) | `analysis/fig/fig_pareto.{pdf,png}` | `analysis/budget_sweep.py` |
+
+Not for the report: `results/analysis.md`, `results/pilot.csv` (pilot, superseded by full.md),
+`results/gguf_bf16_q8.md` (interim), `results/forcing_dryrun.md` (dry run),
+`results/penalty.md` / `penalty_seed4*.md` (per seed; use penalty_seeds.md), `results/budget.svg` /
+`gguf_budget.svg` (old figures; the paper figures are in analysis/fig/).
+
 ## 2026-11-27 — Budget-forcing sweep on vLLM (5080) with estimated Jetson energy; paper analysis and figures
 
 **Sweep** (`configs/budget_sweep.yaml`, `results/budget_sweep.md`, `analysis/fig/fig_pareto.*`). BF16, GPTQ-W4,
@@ -32,13 +69,14 @@ first: 14/14 forced continuations closed `\boxed{}`, the 6 unforced records iden
 **Analysis for the paper** (`analysis/`, read-only on results; separate venv `.venv-analysis` with matplotlib so the
 vLLM `.venv` stays untouched while runs use it):
 - `main_table.md` (`bootstrap.py`): every Jetson run with bootstrap 95 % CIs (10 000 resamples over the 100 problems)
-  on accuracy and net / gross J/correct, and 16 paired comparisons (McNemar + paired-bootstrap CI / p). The CIs cover
+  on accuracy and net / gross J/correct, and 17 paired comparisons (McNemar + paired-bootstrap CI / p). The CIs cover
   problem sampling only; the MAXN_SUPER repeat (−0.1 % net) bounds run-to-run noise.
 - `figures.md`: captions for fig_power_modes, fig_power_models, fig_energy_tokens (+ `energy_tokens.md`: energy ∝
   tokens, R² ≥ 0.997, marginal cost +17–39 % from 2k to 30k tokens), fig_truncation (+ `truncation.md`: on problems
   both finished, the gap to BF16 shrinks from −10.6 to −6.2 pp for GPTQ-W3 and −40.4 to −17.9 pp for AWQ-W3) and
   fig_pareto. Style: IEEE (3.5 in / 7.16 in, 8 pt serif), fixed colours per entity, PDF + PNG.
-- Still to add after C2 (7B force8k at 25W): its rows in main_table.md.
+- C2 (7B Q4_K_M force8k at 25W, 2026-11-27 05:03–21:12) added to main_table.md and jetson/results/summary.md:
+  outputs identical to MAXN_SUPER, net J/correct −13.1 %, gross +24.3 % (jetson/results/NOTES.md).
 
 ## 2026-11-11 — Jetson Orin NX: offline budget forcing validated on Q4_K_M force8k
 

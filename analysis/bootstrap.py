@@ -30,6 +30,7 @@ RUNS = [  # (config, group, note)
     (P15 + "Q4_K_M-force8k-10W", "1.5B Q4_K_M force8k, power mode", ""),
     (P7 + "Q4_K_M-32k-MAXN_SUPER", "7B Q4_K_M", ""),
     (P7 + "Q4_K_M-force8k-MAXN_SUPER", "7B Q4_K_M", ""),
+    (P7 + "Q4_K_M-force8k-25W", "7B Q4_K_M", "25W set live, no reboot (same boot as MAXN_SUPER)"),
 ]
 PAIRS = [  # (A, B, what)
     (P7 + "Q4_K_M-force8k-MAXN_SUPER", P15 + "Q4_K_M-force8k-MAXN_SUPER", "model size (force8k, MAXN_SUPER)"),
@@ -47,6 +48,7 @@ PAIRS = [  # (A, B, what)
     (P15 + "Q4_K_M-force8k-10W", P15 + "Q4_K_M-force8k-MAXN_SUPER", "power mode 10W vs MAXN_SUPER"),
     (P15 + "Q4_K_M-force8k-10W", P15 + "Q4_K_M-force8k-25W", "power mode 10W vs 25W"),
     (P15 + "Q4_K_M-force8k-10W", P15 + "Q4_K_M-force8k-15W", "power mode 10W vs 15W"),
+    (P7 + "Q4_K_M-force8k-25W", P7 + "Q4_K_M-force8k-MAXN_SUPER", "power mode 25W vs MAXN_SUPER, 7B"),
     (P15 + "Q4_K_M-force8k-MAXN_SUPER", P15 + "Q4_K_M-force8k", "repeat: MAXN_SUPER rerun vs first run"),
 ]
 

@@ -17,6 +17,7 @@ Energy = integral of tegrastats total power (VDD_IN, or the sum of rails without
 | DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER | 100 | 83.0 | 0.0 | 19 | 3907 | 2834 | 110.9 | 3.08 | 36.0 | 2060 | 1318 | 527.4 | 337.3 | 18.6 | 2482 | 1588 |
 | DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k | 100 | 83.0 | 0.0 | 19 | 3907 | 2834 | 111.7 | 3.10 | 35.7 | 2065 | 1319 | 528.6 | 337.6 | 18.5 | 2488 | 1589 |
 | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-32k-MAXN_SUPER | 100 | 92.0 | 3.0 | 0 | 4695 | 2476 | 381.4 | 10.59 | 12.8 | 9175 | 6613 | 1954.3 | 1408.7 | 24.1 | 9973 | 7188 |
+| DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-25W | 100 | 91.0 | 0.0 | 13 | 3293 | 2476 | 580.9 | 16.14 | 5.8 | 7815 | 3930 | 2372.9 | 1193.3 | 13.5 | 8588 | 4319 |
 | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER | 100 | 91.0 | 0.0 | 13 | 3293 | 2476 | 261.4 | 7.26 | 12.8 | 6288 | 4524 | 1909.4 | 1373.6 | 24.1 | 6910 | 4971 |
 
 ## Paired comparisons
@@ -28,3 +29,4 @@ Same problems (idx). McNemar exact two-sided binomial test on the discordant pai
 | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER | DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k-MAXN_SUPER | 100 | +8.0 | 10 | 2 | 81 | 0.0386 |
 | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-32k-MAXN_SUPER | 100 | -1.0 | 1 | 2 | 90 | 1.0000 |
 | DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-force8k | DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M-32k | 100 | -2.0 | 2 | 4 | 81 | 0.6875 |
+| DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-25W | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M-force8k-MAXN_SUPER | 100 | +0.0 | 0 | 0 | 91 | 1.0000 |

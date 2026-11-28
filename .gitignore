@@ -24,6 +24,7 @@ logs/*
 results/**/*.jsonl
 results/**/*.partial
 results/**/*.tmp
+results/**/*.server.log
 results/**/*.json
 results/**/raw/
 !results/.gitkeep
@@ -37,3 +38,21 @@ venv/
 .cache/
 wandb/
 .env
+
+# Jetson runs: keep idle/*.json and results*/summary.md, drop raw outputs and logs
+jetson/logs/
+jetson/results*/**/*.jsonl
+jetson/results*/**/*.partial
+jetson/results*/**/*.log
+jetson/idle/*.log
+!jetson/data/
+# Jetson run-state markers (sweep / queue / auto_sweep bookkeeping) and smoke-test outputs
+jetson/results/*.done
+jetson/results/power_mode_*.txt
+jetson/results/power_mode.txt
+jetson/results/auto_sweep.*
+jetson/results/host_group*.graded
+jetson/idle_smoke/
+jetson/results_smoke/
+jetson/results/auto_7b25.*
+.venv-analysis/

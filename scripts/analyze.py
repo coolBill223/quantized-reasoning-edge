@@ -89,10 +89,13 @@ def ratio_cell(m, key):
     return f"{m[f'ratio_{key}_med']:.2f} / {m[f'ratio_{key}_gm']:.2f} (n={n})" if n else "–"
 
 
-def pilot(raw_dir, out, title):
-    data = load_dir(raw_dir)
-    datasets = sorted({ds for _, ds in data})
-    keys = [(c, ds) for ds in datasets for c in ORDER if (c, ds) in data]
+def pilot(raw_dirs, out, title, only_datasets=None):
+    data = {}
+    for d in raw_dirs:   # several dirs (e.g. GGUF + vLLM of the same seed): first one wins on a name clash
+        data = {**load_dir(d), **data}
+    datasets = sorted({ds for _, ds in data if not only_datasets or ds in only_datasets})
+    names = ORDER + sorted({c for c, _ in data} - set(ORDER))
+    keys = [(c, ds) for ds in datasets for c in names if (c, ds) in data]
     M = {k: metrics(data[k], data.get(("bf16", k[1]))) for k in keys}
 
     sizes = {ds: len(data[c, ds]) for c, ds in keys}
@@ -102,11 +105,15 @@ def pilot(raw_dir, out, title):
     md = [f"# {title}", "",
           f"{scope}, seed {', '.join(map(str, seeds))}, one sample per problem. "
           "Paper: full test sets, mean ± std over 3 seeds. "
-          f"Binomial SE at n=100 is about 3–5 pp, so |Δ| > {FLAG_PP:.0f} pp is ~1–1.5 SE, not by itself significant.", ""]
+          f"Binomial SE at n={min(sizes.values())} is about {se_pp(85, min(sizes.values())):.1f}–"
+          f"{se_pp(50, min(sizes.values())):.1f} pp (accuracy 85–50%); ⚠ marks |Δ| > {FLAG_PP:.0f} pp.", ""]
 
     rows = []
     for c, ds in keys:
         m = M[c, ds]
+        if c not in PAPER:
+            rows.append([c, ds, m["n"], f"{m['acc']:.1f} ± {se_pp(m['acc'], m['n']):.1f}", "–", "–"])
+            continue
         pm, ps = PAPER[c][ds]
         d = m["acc"] - pm
         rows.append([c, ds, m["n"], f"{m['acc']:.1f} ± {se_pp(m['acc'], m['n']):.1f}", f"{pm:.1f} ± {ps:.1f}",
@@ -244,7 +251,9 @@ def write(path, text):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--config", default=None, help="multi-seed eval config (configs/full.yaml)")
-    p.add_argument("--raw_dir", default="results/raw", help="pilot mode input")
+    p.add_argument("--raw_dir", nargs="+", default=["results/raw"],
+                   help="single-seed input dir(s); length ratios pair against the `bf16` config found there")
+    p.add_argument("--datasets", nargs="*", help="single-seed mode: only these datasets")
     p.add_argument("--out", default="results/analysis.md", help="pilot mode output")
     p.add_argument("--title", default="Pilot analysis", help="pilot mode heading")
     args = p.parse_args()
@@ -253,7 +262,7 @@ def main():
         cfg, runs = plan.load(args.config)
         if len({r.seed for r in runs}) > 1:
             return multi_seed(cfg, runs)
-    pilot(args.raw_dir, args.out, args.title)
+    pilot(args.raw_dir, args.out, args.title, args.datasets)
 
 
 if __name__ == "__main__":

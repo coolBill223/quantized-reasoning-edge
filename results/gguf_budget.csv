@@ -1,0 +1,17 @@
+config,dataset,cap,seeds,acc_mean,acc_std,total_tok_mean,total_tok_std,trunc_mean,trunc_std,trunc_tok_share_mean,trunc_tok_share_std
+gguf-bf16,MATH-500,4096,1,63.4,nan,1421998,nan,35.4,nan,50.984,nan
+gguf-bf16,MATH-500,8192,1,76.8,nan,1960872,nan,20.8,nan,43.448,nan
+gguf-bf16,MATH-500,16384,1,83.4,nan,2524819,nan,9.6,nan,31.148,nan
+gguf-bf16,MATH-500,32768,1,85.0,nan,3018434,nan,2.8,nan,15.157,nan
+gguf-q8_0,MATH-500,4096,1,61.4,nan,1435246,nan,37.0,nan,52.797,nan
+gguf-q8_0,MATH-500,8192,1,75.8,nan,1965392,nan,20.2,nan,42.098,nan
+gguf-q8_0,MATH-500,16384,1,82.6,nan,2522630,nan,9.6,nan,31.175,nan
+gguf-q8_0,MATH-500,32768,1,84.2,nan,3001919,nan,4.0,nan,21.726,nan
+gguf-q4_k_m,MATH-500,4096,1,61.4,nan,1484044,nan,37.8,nan,52.164,nan
+gguf-q4_k_m,MATH-500,8192,1,74.8,nan,2081601,nan,23.2,nan,45.651,nan
+gguf-q4_k_m,MATH-500,16384,1,82.0,nan,2759002,nan,12.0,nan,35.63,nan
+gguf-q4_k_m,MATH-500,32768,1,84.0,nan,3361786,nan,4.6,nan,22.309,nan
+gguf-q3_k_m,MATH-500,4096,1,56.4,nan,1508730,nan,41.6,nan,56.469,nan
+gguf-q3_k_m,MATH-500,8192,1,72.4,nan,2147625,nan,23.8,nan,45.392,nan
+gguf-q3_k_m,MATH-500,16384,1,78.6,nan,2882466,nan,13.0,nan,36.946,nan
+gguf-q3_k_m,MATH-500,32768,1,80.2,nan,3723768,nan,9.0,nan,39.442,nan

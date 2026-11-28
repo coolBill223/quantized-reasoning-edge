@@ -32,9 +32,10 @@ def main():
     model_name = os.path.basename(os.path.normpath(cfg["model"]))
 
     rows = [("calibration", *state(f"datasets/gen_data/{model_name}/NuminaMath-1.5.jsonl", CALIB_SAMPLES))]
-    for name, path in cfg["configs"].items():
+    for name, entry in cfg["configs"].items():
+        path = plan.model_path(entry)
         if path.startswith("outputs/"):
-            done = os.path.exists(os.path.join(path, "config.json"))
+            done = os.path.exists(path if path.endswith(".gguf") else os.path.join(path, "config.json"))
             rows.append((f"quant {name}", "done" if done else "todo", ""))
     multi_seed = len({r.seed for r in runs}) > 1
     for r in runs:

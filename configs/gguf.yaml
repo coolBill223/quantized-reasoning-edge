@@ -1,0 +1,14 @@
+# GGUF bridge: the same BF16 checkpoint through llama.cpp (llama-server), MATH-500 all 500, seed 42.
+# Sampling and prompt as generate.py (see generate_gguf.py); compared against results/full/seed42.
+model: modelzoo/DeepSeek-R1/DeepSeek-R1-Distill-Qwen-1.5B   # tokenizer / chat template
+datasets:
+  MATH-500: 500
+seeds: [42]
+out_dir: results/gguf          # -> results/gguf/seed42/<config>/MATH-500.jsonl
+summary: results/gguf.md        # written by analyze.py (single seed, vs vLLM seed 42)
+parallel: 12                   # llama-server slots, each with the full 32768-token context (BF16: ~14.7 of 16.3 GB)
+configs:
+  gguf-bf16:   outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-BF16.gguf
+  gguf-q8_0:   outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q8_0.gguf
+  gguf-q4_k_m: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf
+  gguf-q3_k_m: outputs/modelzoo/gguf/DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf

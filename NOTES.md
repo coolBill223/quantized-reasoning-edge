@@ -1,5 +1,257 @@
 # Notes
 
+## Final results index (for the report)
+
+All numbers come from the files below; scripts in parentheses regenerate them. Jetson = Orin NX 16 GB, llama.cpp
+GGUF, MATH-500 idx 0–99, seed 42; 5080 = RTX 5080 workstation, vLLM unless "GGUF".
+
+**Tables**
+
+| what | file |
+|---|---|
+| Jetson main table: acc, net/gross J/correct with bootstrap 95 % CIs; 17 paired comparisons | `analysis/main_table.md` (`analysis/bootstrap.py`) |
+| Jetson raw summary: tokens, s/problem, wall h, W, mJ/token per run; McNemar pairs | `jetson/results/summary.md` (`jetson/grade.py`) |
+| Jetson run notes: offline forcing validation, power-mode sweep, 7B, C1, C2 | `jetson/results/NOTES.md` |
+| Budget-forcing sweep (5080, 500 problems) with estimated Jetson energy; model validation and error sources | `results/budget_sweep.md` (`analysis/budget_sweep.py`) |
+| Full reproduction, 5080 vLLM: BF16 / AWQ / GPTQ W4/W3, MATH-500 500 + GSM8K 100, 3 seeds | `results/full.md`, `results/full.csv`, `results/full_per_seed.csv` |
+| GGUF bridge (5080 llama.cpp vs vLLM): BF16 / Q8_0 / Q4_K_M / Q3_K_M | `results/gguf.md` |
+| Budget forcing vs truncation, GGUF, 3 seeds | `results/forcing_seeds.md` (per seed: `results/forcing.md`, `forcing_seed43.md`, `forcing_seed44.md`) |
+| 7B vs 1.5B, GGUF, 5080 | `results/7b.md` |
+| Energy vs tokens: slopes, R², marginal cost by length | `analysis/energy_tokens.md` (`analysis/fig_energy_tokens.py`) |
+| Truncation: gap to BF16 on all vs both-finished problems | `analysis/truncation.md` (`analysis/fig_truncation.py`) |
+| Negative / side results: logit penalty, forcing on top of the penalty runs, answer-convergence stopping | `results/penalty_seeds.md`, `results/forcing_nospace_seed4{2,3,4}.md`, `results/convergence.md` |
+| Offline token-cap simulation (truncation, no forcing) | `results/budget.md`, `results/gguf_budget.md` |
+
+**Figures** (`analysis/fig/`, PDF + PNG each; captions in `analysis/figures.md`)
+
+| figure | file | script |
+|---|---|---|
+| Power over one problem in four power modes (1.5B Q4_K_M force8k, idx 11) | `analysis/fig/fig_power_modes.{pdf,png}` | `analysis/fig_power.py` |
+| 1.5B vs 7B power on the same problem (idx 78) | `analysis/fig/fig_power_models.{pdf,png}` | `analysis/fig_power.py` |
+| Net energy vs generated tokens, Jetson 32k runs | `analysis/fig/fig_energy_tokens.{pdf,png}` | `analysis/fig_energy_tokens.py` |
+| Truncation rate and accuracy gap (5080 reproduction) | `analysis/fig/fig_truncation.{pdf,png}` | `analysis/fig_truncation.py` |
+| Accuracy vs estimated Jetson energy under budget forcing (Pareto) | `analysis/fig/fig_pareto.{pdf,png}` | `analysis/budget_sweep.py` |
+
+Not for the report: `results/analysis.md`, `results/pilot.csv` (pilot, superseded by full.md),
+`results/gguf_bf16_q8.md` (interim), `results/forcing_dryrun.md` (dry run),
+`results/penalty.md` / `penalty_seed4*.md` (per seed; use penalty_seeds.md), `results/budget.svg` /
+`gguf_budget.svg` (old figures; the paper figures are in analysis/fig/).
+
+## 2026-11-27 — Budget-forcing sweep on vLLM (5080) with estimated Jetson energy; paper analysis and figures
+
+**Sweep** (`configs/budget_sweep.yaml`, `results/budget_sweep.md`, `analysis/fig/fig_pareto.*`). BF16, GPTQ-W4,
+GPTQ-W3 × B = 2k/4k/6k/8k/16k, MATH-500 500, seed 42, same forcing as the GGUF runs: the first B tokens of the vLLM
+32k run (`results/full/seed42/<base>`, reused as the no-forcing control) + `\n</think>\n\nThe final answer is \boxed{`
++ ≤ 64 tokens up to the closing brace. `scripts/generate.py` gained `--budget/--prefix_from/--answer_tokens`
+(mirrors generate_gguf.py; unforced problems are copied from the base run and regraded, only forced continuations go
+to the GPU). No vLLM forcing existed before, so all 15 combinations ran (2026-11-27 08:48–09:04, 16 min); the GGUF
+forcing accuracies (results/forcing.md) are listed beside them as a cross-check only. Smoke check on 20 problems
+first: 14/14 forced continuations closed `\boxed{}`, the 6 unforced records identical to the base run.
+2483 of the 2485 forced continuations closed the box (bf16 16k 42/43, gptq-w3 6k 155/156).
+
+| B | BF16 acc / est. net J/correct | GPTQ-W4 (Q4_K_M) | GPTQ-W3 (Q3_K_M) |
+|---|---|---|---|
+| 2k | 71.8 / 1988 | 71.0 / 875 | 71.2 / 928 |
+| 4k | 80.2 / 2684 | 79.4 / 1211 | 74.8 / 1406 |
+| 6k | 83.2 / 3146 | 83.0 / 1416 | 76.0 / 1737 |
+| 8k | 83.6 / 3539 | 84.0 / 1596 | 77.8 / 1977 |
+| 16k | 85.2 / 4443 | 83.8 / 2102 | 75.8 / 2905 |
+| 32k (none) | 84.8 / 5384 | 84.0 / 2685 | 73.6 / 4468 |
+
+- W4 at 8k keeps the 32k accuracy at −41 % estimated net energy; W3 gains 4 pp from forcing at 8k; 2k is too short
+  for every precision. Single seed: the 95 % CIs of neighbouring budgets overlap (± ~3.5 pp).
+- **Energy is an estimate** (`analysis/energy_model.py`): per-token gross energy and time per 1024-token position bin
+  from the Jetson MAXN_SUPER 32k runs of BF16 / Q4_K_M / Q3_K_M (cost rises with position, Q4_K_M 506 → 721 mJ/token
+  from bin 0 to bin 31), plus the forced answer's re-prefill as in offline_force.py. Validated on the Jetson's own runs:
+  totals within 0.03 % (32k, in-sample) and +0.2–0.3 % (online BF16 / Q4_K_M force8k, out of sample), per problem
+  ≤ 3.1 %. The unquantified error is the mapping itself: vLLM GPTQ token counts priced at llama.cpp GGUF per-token cost.
+
+**Analysis for the paper** (`analysis/`, read-only on results; separate venv `.venv-analysis` with matplotlib so the
+vLLM `.venv` stays untouched while runs use it):
+- `main_table.md` (`bootstrap.py`): every Jetson run with bootstrap 95 % CIs (10 000 resamples over the 100 problems)
+  on accuracy and net / gross J/correct, and 17 paired comparisons (McNemar + paired-bootstrap CI / p). The CIs cover
+  problem sampling only; the MAXN_SUPER repeat (−0.1 % net) bounds run-to-run noise.
+- `figures.md`: captions for fig_power_modes, fig_power_models, fig_energy_tokens (+ `energy_tokens.md`: energy ∝
+  tokens, R² ≥ 0.997, marginal cost +17–39 % from 2k to 30k tokens), fig_truncation (+ `truncation.md`: on problems
+  both finished, the gap to BF16 shrinks from −10.6 to −6.2 pp for GPTQ-W3 and −40.4 to −17.9 pp for AWQ-W3) and
+  fig_pareto. Style: IEEE (3.5 in / 7.16 in, 8 pt serif), fixed colours per entity, PDF + PNG.
+- C2 (7B Q4_K_M force8k at 25W, 2026-11-27 05:03–21:12) added to main_table.md and jetson/results/summary.md:
+  outputs identical to MAXN_SUPER, net J/correct −13.1 %, gross +24.3 % (jetson/results/NOTES.md).
+
+## 2026-11-11 — Jetson Orin NX: offline budget forcing validated on Q4_K_M force8k
+
+Jetson Orin NX 16 GB (reComputer Super), MAXN_SUPER, `--parallel 1`, MATH-500 idx 0–99, seed 42.
+`jetson/scripts/offline_force.py` estimates a `--budget B` run from the 32k run of the same model:
+- problems that finish within B tokens: the 32k record as it is;
+- longer problems: the first B tokens of the 32k run, with energy from the tegrastats integral of the 32k run up to
+  t_start + prompt_ms + decode time to B. The decode time comes from ms/token = a + b·pos, a least-squares fit over the run.
+  The forced part (re-prefill of prompt + B + force ids at the run's mean prefill speed, then k answer tokens) is
+  charged at the mean power of that window;
+- the forced answer and k come from the workstation: `scripts/generate_gguf.py --budget B --prefix_from <Jetson 32k run>` (RTX 5080).
+
+**Check against the online Q4_K_M force8k run** (`jetson/results_offline/…-Q4_K_M-force8k-compare.json`).
+The method was fixed before the online run finished: the smoke version, generalized to B and to unforced problems.
+- **First 8k tokens identical: 19/19** problems over 8k. The online text before the forced string is a prefix of
+  the 32k output and re-tokenizes to 8192 tokens; idx 64 gives 8191, a merge at the cut. The 81 shorter problems have
+  **outputs identical** to the 32k run: same seed, and the Jetson is deterministic.
+- **Total net energy: +0.20 %** (offline 132.2 kJ vs online 131.9 kJ), gross +0.01 %.
+- **Per problem, net: 100/100 within ±2 %.** Max 1.49 % (idx 71), mean |err| 0.23 %, only 2 problems over 1 %.
+  - Forced (19): +0.49 % ± 0.40, max +1.49 %, all ≥ −0.18 %.
+    The bias comes from the prefill term: the online forced part took 4.73 s (4.56–5.33), but the model gives about
+    7.4 s, because an 8.3k re-prefill runs well above the short-prompt prefill speed of 1133 tok/s.
+  - Unforced (81): −0.02 % ± 0.20, max |0.73 %|. This is run-to-run noise of identical generations.
+- Latency: mean −0.58 %, max |2.2 %|. k (answer tokens) equal in 16/19.
+- Accuracy 83.0 % both ways. The workstation's forced answers differ from the Jetson's in 5/19 (idx 22, 41, 43, 64, 94),
+  all wrong either way, so the answer tokens after the forced string are not device-identical.
+
+Consequence: Q3_K_M force8k and Q4_K_M / Q3_K_M force16k are offline (`jetson/results/<config>-offline/`). The online
+Q3_K_M force8k was stopped after 6/100. **16k is not validated**: the prefill overestimate grows with B, so expect
+roughly +0.5–1 % on forced problems there. BF16 32k / force8k run online.
+Q3_K_M 32k idx 63–99 ran with a Claude Code session open on the Jetson. It has no visible effect on power or decode
+speed (`jetson/results/NOTES.md`), but it is flagged, and so are the offline Q3_K_M estimates built on it.
+
+## 2026-11-02 — Answer-convergence early stopping (offline), 7B GGUF, Jetson package
+
+**Convergence stopping** (`scripts/convergence.py`, `convergence_report.py`, `results/convergence.md`), offline
+on the 32k GGUF runs, bf16 / q4_k_m / q3_k_m × seeds 42–44: stop where one answer has been stated k+1 times in
+the thinking (first + k repeats), output it at the cost of the forced answer string. Intermediate answers are
+not boxed (`\boxed` in the thinking is almost only the final one just before `</think>`), so "an answer
+appears" needs a text detector:
+- *strict* (`\boxed{}`, "answer is …"): fires on only 22–27 % of problems (k=2), late (85–92 % into the
+  thinking), saves 5–10 % of tokens for −0.2 to −0.9 pp. Capped by forcing it saves 2–6 % over forcing alone
+  for −0.2 to −1.0 pp.
+- *broad* (also "So/Therefore/Thus … is/= …"): fires on 65–74 %, saves ~50 % of tokens, but the stopped answer
+  agrees with the final one only ~50 % of the time: −19 to −20 pp (k=2), −12 to −14 pp (k=3).
+- Budget forcing at 8k dominates both: +0.1 to −0.8 pp for −32 to −41 % tokens. Text-level convergence is
+  either too late (strict) or catches intermediate results (broad); a probe that asks the model for its
+  current answer would be needed to do better.
+
+**7B** (`scripts/queue_7b.sh`, `size_report.py` → `results/7b.md`): DeepSeek-R1-Distill-Qwen-7B GGUF Q4_K_M
+and Q8_0, MATH-500 first 200, seed 42, 32k, same server and sampling as 1.5B; 5 / 3 slots (f16 KV is 1.75 GiB
+per 32k slot for 7B). Same tokenizer and chat template as 1.5B (byte-identical files).
+`scripts/gguf_convert.sh` now takes the model dir and quant list as arguments.
+
+**Jetson package** (`jetson/`, see its README): llama.cpp 0ec4027 for sm_87, GGUF manifest with sha256,
+prompts pre-tokenized on the workstation (no tokenizer or datasets on the device; same token ids), per-problem
+energy from tegrastats integrated over each problem's start–end, idle measured separately and subtracted,
+budget forcing with the forced continuation streamed and cut when the `\boxed{` closes. Dry-run on the
+workstation with `fake_tegrastats.py` (CPU server): flow, forcing cut, energy integral and grading work.
+
+## 2026-11-01 — Overthinking-marker logit penalty (Lotfi et al., arXiv:2606.00206) on llama.cpp GGUF, MATH-500 (500), seed 42
+
+Method from the paper's LaTeX source: at every step subtract a fixed λ from the logits of 50 curated
+"overthinking markers" (all with a leading space: " Wait", " But", " perhaps", " maybe", " Alternatively",
+" wrong", ...; full list in `scripts/markers.py`). There is no single λ: the paper sweeps
+λ ∈ {0.5, 0.7, 1.0, 1.5, 2.0, 2.6, 3.0, 4.0} and reports the best λ per configuration (picked on the test set).
+Reported for 1.5B on MATH-500: BF16 85.6 → 85.8 (5.2k → 4.5k tokens), AWQ-W3 47.0 → 61.2 (23.4k → 12.9k).
+
+Ours: `llama-server` `logit_bias = −λ` on those token ids (llama.cpp adds it to the logits before temperature
+and top-p, matching the paper's equation). Everything else is as in the GGUF runs, which serve as the paired
+no-penalty baseline (same seed and problems). In Qwen's tokenizer " recheck" is two tokens, so it is skipped
+(49 ids). `configs/penalty.yaml`, `scripts/penalty_report.py` → `results/penalty.md`. Wall time 8.1 h for 5 runs.
+
+| config | acc | Δ acc (gained/lost) | truncated | Fisher p | untruncated Δ acc (paired) | length ratio (geo) | markers / 1k tok, paper list / no-space forms |
+|---|---|---|---|---|---|---|---|
+| Q3_K_M | 80.2 | – | 9.0% (45) | – | – | – | 12.1 / 12.2 |
+| Q3_K_M λ=1 | 81.0 | +0.8 (38/34) | 9.6% (48) | 0.83 | +3.1 | 0.90 | 4.7 / 11.4 |
+| Q3_K_M λ=2 | 80.2 | 0.0 (36/36) | 7.4% (37) | 0.42 | −0.9 | 0.85 | 2.6 / 12.8 |
+| Q3_K_M λ=4 | 80.0 | −0.2 (33/34) | 7.0% (35) | 0.29 | +0.2 | 0.83 | 0.6 / 12.4 |
+| Q3_K_M λ=2, + no-space forms | 79.6 | −0.6 (39/42) | **2.8% (14)** | 4e−5 | −2.5 | **0.58** | 2.0 / 1.7 |
+| BF16 | 85.0 | – | 2.8% (14) | – | – | – | 12.6 / 10.5 |
+| BF16 λ=2 | 82.8 | −2.2 (21/32, p = 0.17) | 2.4% (12) | 0.84 | −1.7 | 0.90 | 2.6 / 9.0 |
+
+- **The paper's penalty, as specified, shortens outputs by 10–17%, in line with its 12–23%, and leaves
+  accuracy unchanged** (every Δ within McNemar noise). **It does not fix Q3_K_M's truncation:** 9.0% → 7.0–9.6%,
+  none of it significant. The truncated sets churn rather than shrink (λ=2: 30 problems no longer truncated,
+  22 newly truncated).
+- **Why: the markers that matter most are not on the list.** R1 opens a new reasoning branch at the start of a
+  paragraph, `\n\nWait,`, `\n\nBut`, `\n\nAlternatively`, and those are the no-space token ids. The paper lists
+  only the leading-space forms. With λ=4 the listed markers almost vanish (12.1 → 0.6 per 1k tokens), yet the
+  no-space forms stay at about 12 per 1k and truncation barely moves.
+- **Adding the 7 capitalized no-space forms** (Wait, But, Alternatively, However, Instead, Hmm, Or) is our
+  extension. At λ=2 it brings Q3_K_M's truncation down to BF16's level (2.8%) and cuts length by 42%, for
+  −0.6 pp accuracy (not significant). The paired untruncated accuracy drops 2.5 pp, though, so part of the
+  suppressed backtracking was useful. That makes it a length/accuracy trade-off rather than a free win.
+- BF16 λ=2: −2.2 pp, not significant, but the opposite sign to the paper's +0.2. One seed cannot settle this.
+- The paper's best-λ-per-config selection on the test set flatters its numbers. Across our λ sweep, accuracy
+  differences stay within ±1 pp, i.e. within noise.
+- Next: λ sweep and more seeds for the no-space variant; check whether the paper's code actually used
+  leading-space ids only (its token table says so explicitly).
+
+## 2026-10-31 — GGUF bridge: llama.cpp BF16 / Q8_0 / Q4_K_M / Q3_K_M, MATH-500 (500), seed 42
+
+llama.cpp 0ec4027 built with CUDA 13.0 (sm_120). GGUFs from `convert_hf_to_gguf.py` + `llama-quantize`, **no imatrix**.
+`llama-server`, 12 slots × 32768 context (`--no-kv-unified --no-context-shift`, f16 KV, flash attention);
+requests send the HF-templated prompt token ids (no extra BOS), sampler chain temperature → top_p only
+(T=0.6, top_p=0.95, top_k/min_p/penalties off), seed 42, `n_predict = 32768 − prompt_len`. Graded with the
+same `grade()`; `scripts/generate_gguf.py`, `configs/gguf.yaml`. Wall time ≈ 7.4 h (CPU sampling bound,
+≈ 600 tok/s total). Full table: `results/gguf.md` (interim BF16/Q8_0 report: `results/gguf_bf16_q8.md`).
+File sizes: BF16 3.56 GB, Q8_0 1.89 GB, Q4_K_M 1.12 GB, Q3_K_M 0.92 GB (K-quants keep some tensors at
+higher precision, so Q3_K_M is ≈ 4.2 bpw overall and is not an apples-to-apples match for W3g128).
+
+### llama.cpp BF16 ≈ vLLM BF16: no framework effect
+
+| | vLLM s42 | vLLM 3 seeds | llama.cpp BF16 |
+|---|---|---|---|
+| accuracy | 84.8 | 85.0 ± 1.3 | 85.0 |
+| truncated | 20 (4.0%) | 54/1500 (3.6%) | 14 (2.8%), Fisher p = 0.48 vs pooled |
+| median / mean tokens | 2812 / 5809 | 2827 ± 50 | 2825 / 6037 |
+
+Per-problem correctness agreement with vLLM s42/s43/s44 is 89.8/86.4/87.4%, versus 86.2–86.8% between
+vLLM seeds; discordant pairs are symmetric (McNemar p ≥ 0.45). Mean log-length vs the 3-seed vLLM mean is
++0.020 ± 0.025. Prompt ids are identical, EOS is counted the same way (output_tokens = retokenized text + 1
+in both), and truncated samples stop at exactly prompt + output = 32768. The two frameworks differ only in
+RNG stream, so samples are not token-identical and only distributions can be compared. Only 4 of the
+14/20 truncated problems coincide, so which problems get truncated is mostly chance.
+
+### Quantized GGUF vs llama.cpp BF16 (same framework)
+
+| config | acc | Δ acc (McNemar) | truncated | Fisher p vs gguf-bf16 | both-correct length ratio (geo ± SE) | untruncated Δ acc (paired) |
+|---|---|---|---|---|---|---|
+| Q8_0 | 84.2 | −0.8 (29/25, p = 0.68) | 20 (4.0%) | 0.38 | 1.01 ± 0.03 | +0.6 |
+| Q4_K_M | 84.0 | −1.0 (29/24, p = 0.58) | 23 (4.6%) | 0.18 | 1.09 ± 0.03 | −0.6 |
+| Q3_K_M | 80.2 | −4.8 (46/22, p = 0.005) | 45 (9.0%) | 4e−5 | 1.14 ± 0.03 | −3.4 |
+
+For reference, vLLM truncation per seed: AWQ-W4 25/31/22, GPTQ-W4 27/35/30, GPTQ-W3 66/54/69,
+AWQ-W3 293/261/308 (BF16 20/17/17).
+
+- **Q4_K_M looks like W4.** Truncation rises from 2.8% to 4.6%, about the same as AWQ/GPTQ-W4 (5–7%), but
+  with one seed that is not significant (p = 0.18; the W4 rise needed 3 seeds to reach p < 0.05). The excess
+  tokens over BF16 all come from truncated samples (tail share ≈ 100%), just as for GPTQ-W4. Problems both
+  answer correctly are also ~9% longer (≈ 3 SE), which is closer to AWQ-W4 (1.14) than to GPTQ-W4 (1.00).
+- **Q3_K_M shows a W3-style rise in truncation**, clearly significant: 9% (3.2× BF16) and −4.8 pp accuracy,
+  again with the excess tokens all in the tail. That is between GPTQ-W3 (13%, −11 pp) and W4, and nowhere near
+  AWQ-W3's looping collapse (59%). At ≈ 4.2 bpw it carries more bits than W3g128, so the milder effect is
+  expected. Untruncated paired accuracy drops 3.4 pp, so Q3_K_M loses some accuracy even on problems it
+  finishes, not only through truncation.
+- **Q8_0** is lossless within noise on every metric.
+- The pattern holds across the framework change: quantization damage shows up first as more runaway/looping
+  generations hitting the cap, and only at 3-bit-class precision does accuracy on finished problems fall.
+- Not done: imatrix GGUFs (would be the fairer match for AWQ/GPTQ's calibrated quantization), and more seeds
+  to pin down Q4_K_M truncation.
+
+### Generation-cap simulation on the GGUF runs
+
+`python scripts/budget.py --config configs/gguf.yaml --out results/gguf_budget` (same method as the
+vLLM simulation below; one seed). At 32k it reproduces the official accuracies exactly.
+
+| config | 8k acc / Mtok | 16k acc / Mtok | 32k acc / Mtok | truncated token share at 32k |
+|---|---|---|---|---|
+| llama.cpp BF16 | 76.8 / 1.96 | 83.4 / 2.52 | 85.0 / 3.02 | 15% |
+| Q8_0 | 75.8 / 1.97 | 82.6 / 2.52 | 84.2 / 3.00 | 22% |
+| Q4_K_M | 74.8 / 2.08 | 82.0 / 2.76 | 84.0 / 3.36 | 22% |
+| Q3_K_M | 72.4 / 2.15 | 78.6 / 2.88 | 80.2 / 3.72 | 39% |
+| *vLLM BF16 (3 seeds)* | *77.7 / 1.94* | *83.6 / 2.45* | *85.0 / 2.90* | *20%* |
+| *vLLM GPTQ-W3 (3 seeds)* | *68.4 / 2.12* | *72.7 / 2.97* | *74.4 / 4.21* | *49%* |
+
+![GGUF accuracy vs total tokens](results/gguf_budget.svg)
+
+- llama.cpp BF16's cap curve sits on top of vLLM BF16's, which is a third check that the two frameworks agree.
+- The vLLM conclusion carries over: going from 32k to 16k costs every GGUF config about 1.6–2.0 pp and saves
+  16–23% of the tokens. The saving is largest for Q3_K_M, where 39% of all tokens at 32k go to the 9%
+  of samples that never finish. On an edge device, a 16k cap is close to a free win for Q3_K_M.
+- Q3_K_M at 16k (78.6%, 2.88 M tokens) beats vLLM GPTQ-W3 at 32k (74.4%, 4.21 M) on both axes.
+
 ## 2026-10-31 — Full reproduction: MATH-500 (500) × 3 seeds, GSM8K (first 100) × 3 seeds
 
 Setup identical to the pilot except: MATH-500 all 500 problems, seeds 42/43/44 (pilot outputs

@@ -1,0 +1,20 @@
+{
+ "gguf": "models/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+ "with_server": true,
+ "seconds": 119.98275351524353,
+ "n_samples": 1123,
+ "idle_mW": {
+  "VDD_IN": 6682.3,
+  "VDD_CPU_GPU_CV": 525.9,
+  "VDD_SOC": 2590.6,
+  "total": 6682.3
+ },
+ "total_mW_std": 23.0,
+ "device": {
+  "hostname": "bill-desktop",
+  "model": "NVIDIA Jetson Orin NX Seeed recomputer classic Super\u0000",
+  "l4t": "# R36 (release), REVISION: 4.3, GCID: 38968081, BOARD: generic, EABI: aarch64, DATE: Wed Jan  8 01:49:37 UTC 2025\n# KERNEL_VARIANT: oot\nTARGET_USERSPACE_LIB_DIR=nvidia\nTARGET_USERSPACE_LIB_DIR_PATH=usr/lib/aarch64-linux-gnu/nvidia\n# Seeed Image Name mfi_recomputer-super-orin-nx-16g-j401-6.2-36.4.3-2025-05-22.tar.gz\n# branch R36.4.3\n# commit ID 78ee5a5c45fe344ee1a556cece40c42c94ad9de6",
+  "nvpmodel": "NV Power Mode: MAXN_SUPER\n0",
+  "time": "2026-11-03 13:02:22"
+ }
+}

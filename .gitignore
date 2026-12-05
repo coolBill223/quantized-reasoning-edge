@@ -56,3 +56,6 @@ jetson/idle_smoke/
 jetson/results_smoke/
 jetson/results/auto_7b25.*
 .venv-analysis/
+
+# Report drafts (only the final PDF is tracked)
+report/
